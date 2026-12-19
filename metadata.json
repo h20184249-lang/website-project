@@ -1,0 +1,6 @@
+{
+  "name": "POM POM GROUP",
+  "description": "Mobile-first 18+ age-gated streaming platform with video management, custom player, social features, Adsterra slot management, and admin analytics dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
