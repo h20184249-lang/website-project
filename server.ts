@@ -12,6 +12,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const OWNER_ADMIN_PHONE = (process.env.OWNER_ADMIN_PHONE || '01727936180').trim();
 const ENV_ADMIN_PASSCODE = (process.env.ADMIN_PASSCODE || '').trim();
+const REWARD_WEBHOOK_SECRET = (process.env.REWARD_WEBHOOK_SECRET || '').trim();
 const DATA_DIR = path.resolve(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -47,6 +48,35 @@ interface StoredAdmin {
   lastLoginAt: string | null;
 }
 
+type PartAccessMethod = 'free' | 'premium' | 'admin_approved' | 'verified_reward';
+type PartAccessStatus = 'in_progress' | 'pending_approval' | 'unlocked' | 'revoked' | 'expired';
+
+interface StoredUnlockStep {
+  id: string;
+  stepNumber: number;
+  label: string;
+  description: string;
+  kind: 'confirm_free' | 'membership' | 'admin_approval' | 'provider_callback';
+}
+
+interface StoredVideoPart {
+  id: string;
+  partNumber: number;
+  title: string;
+  thumbnailUrl: string;
+  videoUrl: string;
+  downloadUrl: string;
+  quality: 'HD' | 'SD';
+  enabled: boolean;
+  isPublished: boolean;
+  accessMethod: PartAccessMethod;
+  accessDurationHours: number;
+  requiredSteps: StoredUnlockStep[];
+  downloadsCount: number;
+  unlocksCount: number;
+  attemptsCount: number;
+}
+
 interface StoredVideo {
   id: string;
   title: string;
@@ -65,10 +95,12 @@ interface StoredVideo {
   ownerConsentVerified: boolean;
   uploadDate: string;
   viewsCount: number;
+  downloadsCount: number;
   likesCount: number;
   commentsCount: number;
   qualityOptions: string[];
   uploadedBy: string;
+  parts: StoredVideoPart[];
 }
 
 interface StoredCategory {
@@ -101,6 +133,45 @@ interface StoredComment {
   parentId: string | null;
   createdAt: string;
   isHidden: boolean;
+  likesCount: number;
+}
+
+interface StoredCommentLike {
+  commentId: string;
+  userId: string;
+  createdAt: string;
+}
+
+interface StoredPartAccess {
+  id: string;
+  videoId: string;
+  partId: string;
+  userId: string;
+  completedStepIds: string[];
+  status: PartAccessStatus;
+  unlockedAt: string | null;
+  expiresAt: string | null;
+  grantedBy: string | null;
+  source: PartAccessMethod;
+  updatedAt: string;
+}
+
+interface StoredRewardClaim {
+  claimId: string;
+  videoId: string;
+  partId: string;
+  stepId: string;
+  userId: string;
+  provider: string;
+  createdAt: string;
+}
+
+interface StoredDownloadLog {
+  id: string;
+  videoId: string;
+  partId: string;
+  userId: string;
+  createdAt: string;
 }
 
 interface StoredView {
@@ -129,6 +200,8 @@ interface StoredReport {
   id: string;
   videoId: string;
   videoTitle: string;
+  commentId?: string;
+  commentSnippet?: string;
   category: 'copyright' | 'non_consensual' | 'underage' | 'illegal' | 'spam' | 'other';
   reason: string;
   details: string;
@@ -191,7 +264,11 @@ interface DatabaseSchema {
   likes: StoredLike[];
   favorites: StoredFavorite[];
   comments: StoredComment[];
+  commentLikes: StoredCommentLike[];
   views: StoredView[];
+  partAccessRecords: StoredPartAccess[];
+  rewardClaims: StoredRewardClaim[];
+  downloads: StoredDownloadLog[];
   advertisements: StoredAd[];
   reports: StoredReport[];
   settings: StoredSettings;
@@ -358,10 +435,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(1),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['1080p HD', '720p', '480p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-crimson-stage',
+        '/src/assets/images/hero_crimson_studio_1797665936190.jpg',
+        '',
+        'HD',
+        'free',
+      ),
     },
     {
       id: 'vid-velvet-lounge',
@@ -382,10 +467,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(2),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['4K', '1080p HD', '720p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-velvet-lounge',
+        '/src/assets/images/thumb_velvet_stage_1797665937076.jpg',
+        '',
+        'HD',
+        'premium',
+      ),
     },
     {
       id: 'vid-penthouse-rain',
@@ -406,10 +499,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(3),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['1080p HD', '720p', '480p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-penthouse-rain',
+        '/src/assets/images/thumb_noir_city_1797665937483.jpg',
+        '',
+        'HD',
+        'free',
+      ),
     },
     {
       id: 'vid-grading-suite',
@@ -430,10 +531,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(4),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['1080p HD', '720p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-grading-suite',
+        '/src/assets/images/thumb_golden_sound_1797665936148.jpg',
+        '',
+        'HD',
+        'free',
+      ),
     },
     {
       id: 'vid-silk-motion',
@@ -454,10 +563,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(5),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['1080p HD', '720p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-silk-motion',
+        '/src/assets/images/thumb_silk_shadow_1797665937739.jpg',
+        '',
+        'HD',
+        'admin_approved',
+      ),
     },
     {
       id: 'vid-prism-corridor',
@@ -478,10 +595,18 @@ function createInitialDb(): DatabaseSchema {
       ownerConsentVerified: true,
       uploadDate: daysAgo(6),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: ['1080p HD', '720p', '480p'],
       uploadedBy: 'POM POM Studio',
+      parts: buildDefaultParts(
+        'vid-prism-corridor',
+        '/src/assets/images/thumb_prism_lights_1797665938344.jpg',
+        '',
+        'HD',
+        'verified_reward',
+      ),
     },
   ];
 
@@ -572,7 +697,11 @@ function createInitialDb(): DatabaseSchema {
     likes: [],
     favorites: [],
     comments: [],
+    commentLikes: [],
     views: [],
+    partAccessRecords: [],
+    rewardClaims: [],
+    downloads: [],
     advertisements: ads,
     reports: [],
     settings: {
@@ -654,6 +783,22 @@ function loadDb(): DatabaseSchema {
           lastLoginAt: null,
         });
       }
+      // Backfill new multi-part collections on existing persisted databases
+      if (!Array.isArray(parsed.commentLikes)) parsed.commentLikes = [];
+      if (!Array.isArray(parsed.partAccessRecords)) parsed.partAccessRecords = [];
+      if (!Array.isArray(parsed.rewardClaims)) parsed.rewardClaims = [];
+      if (!Array.isArray(parsed.downloads)) parsed.downloads = [];
+      parsed.comments.forEach((c) => {
+        if (typeof c.likesCount !== 'number') c.likesCount = 0;
+      });
+      parsed.videos.forEach((v) => {
+        if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
+        if (!Array.isArray(v.parts) || v.parts.length === 0) {
+          const method: PartAccessMethod =
+            v.accessRule === 'premium' || v.accessRule === 'membership' ? 'premium' : 'free';
+          v.parts = buildDefaultParts(v.id, v.thumbnailUrl, v.videoUrl, v.isHD ? 'HD' : 'SD', method);
+        }
+      });
       return parsed;
     }
   } catch (err) {
@@ -722,17 +867,395 @@ function sanitizeUser(u: StoredUser) {
   };
 }
 
-function decorateVideo(v: StoredVideo, viewerUserId?: string) {
+function buildUnlockSteps(partId: string, method: PartAccessMethod, count = 4): StoredUnlockStep[] {
+  const safeCount = Math.max(1, Math.min(4, count));
+  const templates: Record<PartAccessMethod, Array<{ label: string; description: string; kind: StoredUnlockStep['kind'] }>> = {
+    free: [
+      { label: 'Confirm Access', description: 'Verify your session to unlock this free part.', kind: 'confirm_free' },
+    ],
+    premium: [
+      { label: 'VIP Membership Check', description: 'Server verifies your account holds an active VIP membership.', kind: 'membership' },
+    ],
+    admin_approved: [
+      { label: 'Submit Access Request', description: 'Request manual approval from the moderation team.', kind: 'admin_approval' },
+      { label: 'Owner Review', description: 'An administrator approves your request in the dashboard.', kind: 'admin_approval' },
+    ],
+    verified_reward: [
+      { label: 'Session Verification', description: 'Prepare your verified session record for this part.', kind: 'provider_callback' },
+      { label: 'Partner Completion Signal', description: 'Requires a signed server-to-server callback from an approved reward provider.', kind: 'provider_callback' },
+      { label: 'Duplicate Claim Check', description: 'Server ensures the provider transaction ID has not been reused.', kind: 'provider_callback' },
+      { label: 'Grant Timed Access', description: 'Unlocks this part with server-enforced expiration time.', kind: 'provider_callback' },
+    ],
+  };
+
+  const base = templates[method];
+  const steps: StoredUnlockStep[] = [];
+  const total = method === 'verified_reward' ? safeCount : base.length;
+  for (let i = 0; i < total; i++) {
+    const tpl = base[i] || base[base.length - 1];
+    steps.push({
+      id: `${partId}-step-${i + 1}`,
+      stepNumber: i + 1,
+      label: tpl.label,
+      description: tpl.description,
+      kind: tpl.kind,
+    });
+  }
+  return steps;
+}
+
+function buildDefaultParts(
+  videoId: string,
+  thumbnailUrl: string,
+  videoUrl: string,
+  quality: 'HD' | 'SD',
+  secondaryMethod: PartAccessMethod,
+): StoredVideoPart[] {
+  const part1Id = `${videoId}-p1`;
+  const part2Id = `${videoId}-p2`;
+  const part3Id = `${videoId}-p3`;
+  const part4Id = `${videoId}-p4`;
+  return [
+    {
+      id: part1Id,
+      partNumber: 1,
+      title: 'Part 1 — Full Opening',
+      thumbnailUrl,
+      videoUrl,
+      downloadUrl: videoUrl,
+      quality,
+      enabled: true,
+      isPublished: true,
+      accessMethod: 'free',
+      accessDurationHours: 0,
+      requiredSteps: buildUnlockSteps(part1Id, 'free', 1),
+      downloadsCount: 0,
+      unlocksCount: 0,
+      attemptsCount: 0,
+    },
+    {
+      id: part2Id,
+      partNumber: 2,
+      title: 'Part 2 — Extended Cut',
+      thumbnailUrl,
+      videoUrl,
+      downloadUrl: videoUrl,
+      quality,
+      enabled: true,
+      isPublished: true,
+      accessMethod: secondaryMethod,
+      accessDurationHours: 24,
+      requiredSteps: buildUnlockSteps(part2Id, secondaryMethod, secondaryMethod === 'verified_reward' ? 4 : 2),
+      downloadsCount: 0,
+      unlocksCount: 0,
+      attemptsCount: 0,
+    },
+    {
+      id: part3Id,
+      partNumber: 3,
+      title: 'Part 3 — Director Vault',
+      thumbnailUrl,
+      videoUrl,
+      downloadUrl: videoUrl,
+      quality: 'HD',
+      enabled: true,
+      isPublished: true,
+      accessMethod: secondaryMethod === 'free' ? 'admin_approved' : secondaryMethod,
+      accessDurationHours: 48,
+      requiredSteps: buildUnlockSteps(
+        part3Id,
+        secondaryMethod === 'free' ? 'admin_approved' : secondaryMethod,
+        secondaryMethod === 'verified_reward' ? 4 : 2,
+      ),
+      downloadsCount: 0,
+      unlocksCount: 0,
+      attemptsCount: 0,
+    },
+    {
+      id: part4Id,
+      partNumber: 4,
+      title: 'Part 4 — Collector Finale',
+      thumbnailUrl,
+      videoUrl,
+      downloadUrl: videoUrl,
+      quality: 'HD',
+      enabled: true,
+      isPublished: true,
+      accessMethod: 'premium',
+      accessDurationHours: 72,
+      requiredSteps: buildUnlockSteps(part4Id, 'premium', 1),
+      downloadsCount: 0,
+      unlocksCount: 0,
+      attemptsCount: 0,
+    },
+  ];
+}
+
+function evaluatePartAccess(video: StoredVideo, part: StoredVideoPart, user?: StoredUser | null) {
+  const totalSteps = Math.max(1, part.requiredSteps.length);
+  const record = user
+    ? db.partAccessRecords.find(
+        (r) => r.videoId === video.id && r.partId === part.id && r.userId === user.id,
+      )
+    : undefined;
+
+  // Free enabled published parts are immediately accessible
+  if (part.accessMethod === 'free' && record?.status !== 'revoked') {
+    return {
+      unlocked: true,
+      status: 'unlocked' as PartAccessStatus,
+      completedStepIds: part.requiredSteps.map((s) => s.id),
+      completedStepsCount: totalSteps,
+      totalSteps,
+      expiresAt: null,
+      remainingSeconds: null,
+      canDownload: true,
+      accessMethod: part.accessMethod,
+      message: 'Free access enabled.',
+    };
+  }
+
+  // VIP members automatically unlock premium parts (unless explicitly revoked)
+  if (part.accessMethod === 'premium' && user?.membership === 'vip' && record?.status !== 'revoked') {
+    return {
+      unlocked: true,
+      status: 'unlocked' as PartAccessStatus,
+      completedStepIds: part.requiredSteps.map((s) => s.id),
+      completedStepsCount: totalSteps,
+      totalSteps,
+      expiresAt: null,
+      remainingSeconds: null,
+      canDownload: true,
+      accessMethod: part.accessMethod,
+      message: 'Unlocked via active VIP membership.',
+    };
+  }
+
+  if (!record) {
+    const defaultMsg: Record<PartAccessMethod, string> = {
+      free: 'Ready to unlock.',
+      premium: 'Requires an active VIP membership.',
+      admin_approved: 'Requires administrator approval.',
+      verified_reward: 'Requires verified server-side reward callback completion.',
+    };
+    return {
+      unlocked: false,
+      status: 'in_progress' as PartAccessStatus,
+      completedStepIds: [],
+      completedStepsCount: 0,
+      totalSteps,
+      expiresAt: null,
+      remainingSeconds: null,
+      canDownload: false,
+      accessMethod: part.accessMethod,
+      message: defaultMsg[part.accessMethod],
+    };
+  }
+
+  if (record.status === 'revoked') {
+    return {
+      unlocked: false,
+      status: 'revoked' as PartAccessStatus,
+      completedStepIds: [],
+      completedStepsCount: 0,
+      totalSteps,
+      expiresAt: null,
+      remainingSeconds: null,
+      canDownload: false,
+      accessMethod: part.accessMethod,
+      message: 'Access was revoked by an administrator.',
+    };
+  }
+
+  if (record.status === 'unlocked') {
+    if (record.expiresAt) {
+      const remainingMs = new Date(record.expiresAt).getTime() - Date.now();
+      if (remainingMs <= 0) {
+        return {
+          unlocked: false,
+          status: 'expired' as PartAccessStatus,
+          completedStepIds: [],
+          completedStepsCount: 0,
+          totalSteps,
+          expiresAt: record.expiresAt,
+          remainingSeconds: 0,
+          canDownload: false,
+          accessMethod: part.accessMethod,
+          message: 'Your access window has expired. Unlock again to continue.',
+        };
+      }
+      return {
+        unlocked: true,
+        status: 'unlocked' as PartAccessStatus,
+        completedStepIds: record.completedStepIds,
+        completedStepsCount: totalSteps,
+        totalSteps,
+        expiresAt: record.expiresAt,
+        remainingSeconds: Math.floor(remainingMs / 1000),
+        canDownload: true,
+        accessMethod: part.accessMethod,
+        message: 'Unlocked with timed access.',
+      };
+    }
+
+    return {
+      unlocked: true,
+      status: 'unlocked' as PartAccessStatus,
+      completedStepIds: record.completedStepIds,
+      completedStepsCount: totalSteps,
+      totalSteps,
+      expiresAt: null,
+      remainingSeconds: null,
+      canDownload: true,
+      accessMethod: part.accessMethod,
+      message: 'Unlocked permanently.',
+    };
+  }
+
+  const completed = record.completedStepIds.filter((id) =>
+    part.requiredSteps.some((s) => s.id === id),
+  );
+  return {
+    unlocked: false,
+    status: record.status,
+    completedStepIds: completed,
+    completedStepsCount: completed.length,
+    totalSteps,
+    expiresAt: record.expiresAt,
+    remainingSeconds: null,
+    canDownload: false,
+    accessMethod: part.accessMethod,
+    message:
+      record.status === 'pending_approval'
+        ? 'Request submitted. Waiting for administrator approval.'
+        : 'Complete the required steps to unlock this part.',
+  };
+}
+
+function sanitizePartForPublic(video: StoredVideo, part: StoredVideoPart, user?: StoredUser | null) {
+  const accessState = evaluatePartAccess(video, part, user);
+  return {
+    id: part.id,
+    partNumber: part.partNumber,
+    title: part.title,
+    thumbnailUrl: part.thumbnailUrl,
+    // Strictly hide protected URLs until server verifies valid access
+    videoUrl: accessState.unlocked ? part.videoUrl : '',
+    downloadUrl: accessState.unlocked ? part.downloadUrl || part.videoUrl : '',
+    quality: part.quality,
+    enabled: part.enabled,
+    isPublished: part.isPublished,
+    accessMethod: part.accessMethod,
+    accessDurationHours: part.accessDurationHours,
+    requiredSteps: part.requiredSteps,
+    downloadsCount: part.downloadsCount,
+    unlocksCount: part.unlocksCount,
+    attemptsCount: part.attemptsCount,
+    accessState,
+  };
+}
+
+function decorateVideo(v: StoredVideo, viewerUser?: StoredUser | null, includeParts = false) {
   const category = db.categories.find((c) => c.id === v.categoryId);
+  const visibleParts = (v.parts || [])
+    .filter((p) => p.enabled && p.isPublished)
+    .sort((a, b) => a.partNumber - b.partNumber);
   return {
     ...v,
+    downloadsCount: v.downloadsCount || 0,
+    partsCount: visibleParts.length,
+    parts: includeParts ? visibleParts.map((p) => sanitizePartForPublic(v, p, viewerUser)) : undefined,
     categoryName: category?.name || 'Uncategorized',
-    likedByMe: viewerUserId
-      ? db.likes.some((l) => l.videoId === v.id && l.userId === viewerUserId)
+    likedByMe: viewerUser
+      ? db.likes.some((l) => l.videoId === v.id && l.userId === viewerUser.id)
       : false,
-    favoritedByMe: viewerUserId
-      ? db.favorites.some((f) => f.videoId === v.id && f.userId === viewerUserId)
+    favoritedByMe: viewerUser
+      ? db.favorites.some((f) => f.videoId === v.id && f.userId === viewerUser.id)
       : false,
+  };
+}
+
+function computeMultiPartStats() {
+  const totalViews = db.videos.reduce((acc, v) => acc + v.viewsCount, 0);
+  const totalDownloads = db.videos.reduce((acc, v) => acc + (v.downloadsCount || 0), 0);
+  const totalLikes = db.likes.length;
+  const totalComments = db.comments.length;
+
+  let totalUnlockedParts = 0;
+  let totalUnlockAttempts = 0;
+  const popularParts: Array<{
+    videoId: string;
+    videoTitle: string;
+    partId: string;
+    partTitle: string;
+    quality: 'HD' | 'SD';
+    unlocksCount: number;
+    downloadsCount: number;
+    accessMethod: PartAccessMethod;
+  }> = [];
+
+  for (const v of db.videos) {
+    for (const p of v.parts || []) {
+      totalUnlockedParts += p.unlocksCount || 0;
+      totalUnlockAttempts += p.attemptsCount || 0;
+      popularParts.push({
+        videoId: v.id,
+        videoTitle: v.title,
+        partId: p.id,
+        partTitle: p.title,
+        quality: p.quality,
+        unlocksCount: p.unlocksCount || 0,
+        downloadsCount: p.downloadsCount || 0,
+        accessMethod: p.accessMethod,
+      });
+    }
+  }
+
+  const unlockSuccessRate =
+    totalUnlockAttempts > 0 ? Math.min(100, Math.round((totalUnlockedParts / totalUnlockAttempts) * 100)) : 0;
+
+  const mostDownloadedVideos = [...db.videos]
+    .sort((a, b) => (b.downloadsCount || 0) - (a.downloadsCount || 0))
+    .slice(0, 8)
+    .map((v) => ({
+      id: v.id,
+      title: v.title,
+      downloadsCount: v.downloadsCount || 0,
+      viewsCount: v.viewsCount,
+      partsCount: (v.parts || []).length,
+    }));
+
+  const mostPopularParts = popularParts
+    .sort((a, b) => b.unlocksCount + b.downloadsCount - (a.unlocksCount + a.downloadsCount))
+    .slice(0, 10);
+
+  const accessRecords = db.partAccessRecords
+    .slice()
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 120)
+    .map((r) => {
+      const video = db.videos.find((v) => v.id === r.videoId);
+      const part = video?.parts?.find((p) => p.id === r.partId);
+      const user = db.users.find((u) => u.id === r.userId);
+      return {
+        ...r,
+        videoTitle: video?.title || 'Deleted Video',
+        partTitle: part?.title || r.partId,
+        username: user?.username || r.userId,
+      };
+    });
+
+  return {
+    totalViews,
+    totalDownloads,
+    totalLikes,
+    totalComments,
+    totalUnlockedParts,
+    totalUnlockAttempts,
+    unlockSuccessRate,
+    mostDownloadedVideos,
+    mostPopularParts,
+    accessRecords,
   };
 }
 
@@ -858,7 +1381,7 @@ app.get('/api/bootstrap', (req, res) => {
 
   const publishedVideos = db.videos
     .filter((v) => v.isPublished)
-    .map((v) => decorateVideo(v, user?.id));
+    .map((v) => decorateVideo(v, user));
 
   const ads = db.advertisements
     .filter((a) => a.enabled)
@@ -1087,15 +1610,15 @@ app.get('/api/profile/activity', (req, res) => {
   const historyVideos = user.watchHistory
     .map((id) => db.videos.find((v) => v.id === id && v.isPublished))
     .filter((v): v is StoredVideo => Boolean(v))
-    .map((v) => decorateVideo(v, user.id));
+    .map((v) => decorateVideo(v, user));
 
   const likedVideos = db.videos
     .filter((v) => likedIds.has(v.id) && v.isPublished)
-    .map((v) => decorateVideo(v, user.id));
+    .map((v) => decorateVideo(v, user));
 
   const savedVideos = db.videos
     .filter((v) => savedIds.has(v.id) && v.isPublished)
-    .map((v) => decorateVideo(v, user.id));
+    .map((v) => decorateVideo(v, user));
 
   const comments = db.comments
     .filter((c) => c.userId === user.id)
@@ -1125,19 +1648,321 @@ app.get('/api/videos/:id', (req, res) => {
 
   const comments = db.comments
     .filter((c) => c.videoId === video.id && !c.isHidden)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((c) => ({
+      ...c,
+      likesCount: c.likesCount || 0,
+      likedByMe: user
+        ? db.commentLikes.some((cl) => cl.commentId === c.id && cl.userId === user.id)
+        : false,
+    }));
 
   const related = db.videos
     .filter((v) => v.isPublished && v.id !== video.id)
     .sort((a, b) => (a.categoryId === video.categoryId ? -1 : 1) - (b.categoryId === video.categoryId ? -1 : 1))
     .slice(0, 6)
-    .map((v) => decorateVideo(v, user?.id));
+    .map((v) => decorateVideo(v, user));
 
   res.json({
-    video: decorateVideo(video, user?.id),
+    video: decorateVideo(video, user, true),
     comments,
     related,
   });
+});
+
+// Request or advance access for a specific video part (STRICT server-side validation)
+app.post('/api/videos/:videoId/parts/:partId/request-access', async (req, res) => {
+  const user = getOptionalUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Active session required to unlock parts.' });
+    return;
+  }
+
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === req.params.videoId && v.isPublished);
+    if (!video) return { status: 404, body: { error: 'Video not found.' } };
+    const part = (video.parts || []).find((p) => p.id === req.params.partId && p.enabled && p.isPublished);
+    if (!part) return { status: 404, body: { error: 'Video part not available.' } };
+
+    let record = database.partAccessRecords.find(
+      (r) => r.videoId === video.id && r.partId === part.id && r.userId === user.id,
+    );
+    const now = new Date().toISOString();
+
+    if (record?.status === 'revoked') {
+      return {
+        status: 403,
+        body: {
+          error: 'Access to this part was revoked by an administrator.',
+          accessState: evaluatePartAccess(video, part, user),
+        },
+      };
+    }
+
+    if (!record) {
+      record = {
+        id: `acc-${crypto.randomUUID().slice(0, 10)}`,
+        videoId: video.id,
+        partId: part.id,
+        userId: user.id,
+        completedStepIds: [],
+        status: 'in_progress',
+        unlockedAt: null,
+        expiresAt: null,
+        grantedBy: null,
+        source: part.accessMethod,
+        updatedAt: now,
+      };
+      database.partAccessRecords.push(record);
+      part.attemptsCount = (part.attemptsCount || 0) + 1;
+    }
+
+    if (part.accessMethod === 'free') {
+      record.completedStepIds = part.requiredSteps.map((s) => s.id);
+      record.status = 'unlocked';
+      record.unlockedAt = now;
+      record.expiresAt = part.accessDurationHours > 0
+        ? new Date(Date.now() + part.accessDurationHours * 3600000).toISOString()
+        : null;
+      record.updatedAt = now;
+      part.unlocksCount = (part.unlocksCount || 0) + 1;
+      return { status: 200, body: { part: sanitizePartForPublic(video, part, user) } };
+    }
+
+    if (part.accessMethod === 'premium') {
+      if (user.membership === 'vip') {
+        record.completedStepIds = part.requiredSteps.map((s) => s.id);
+        record.status = 'unlocked';
+        record.unlockedAt = now;
+        record.expiresAt = part.accessDurationHours > 0
+          ? new Date(Date.now() + part.accessDurationHours * 3600000).toISOString()
+          : null;
+        record.updatedAt = now;
+        part.unlocksCount = (part.unlocksCount || 0) + 1;
+        return { status: 200, body: { part: sanitizePartForPublic(video, part, user) } };
+      }
+      return {
+        status: 403,
+        body: {
+          error: 'VIP membership required. Contact an administrator or upgrade your membership.',
+          accessState: evaluatePartAccess(video, part, user),
+        },
+      };
+    }
+
+    if (part.accessMethod === 'admin_approved') {
+      const firstStep = part.requiredSteps[0];
+      if (firstStep && !record.completedStepIds.includes(firstStep.id)) {
+        record.completedStepIds.push(firstStep.id);
+      }
+      record.status = 'pending_approval';
+      record.updatedAt = now;
+      return {
+        status: 202,
+        body: {
+          message: 'Access request submitted for administrator review.',
+          part: sanitizePartForPublic(video, part, user),
+        },
+      };
+    }
+
+    // verified_reward: NEVER unlock based on client timer or ordinary ad visits!
+    return {
+      status: 202,
+      body: {
+        message:
+          'Reward verification requires a signed server-to-server callback from an approved incentivized provider. Ordinary Adsterra impressions, clicks, popunders, and Smartlinks cannot unlock parts.',
+        rewardCallbackConfigured: REWARD_WEBHOOK_SECRET.length > 0,
+        part: sanitizePartForPublic(video, part, user),
+      },
+    };
+  });
+
+  res.status(result.status).json(result.body);
+});
+
+// Server-to-server reward callback endpoint (HMAC-SHA256 verified, fail-closed)
+app.post('/api/rewards/callback', async (req, res) => {
+  if (!REWARD_WEBHOOK_SECRET) {
+    res.status(503).json({
+      error: 'Approved reward callback secret (REWARD_WEBHOOK_SECRET) is not configured on the server.',
+    });
+    return;
+  }
+
+  const signature = typeof req.headers['x-reward-signature'] === 'string'
+    ? req.headers['x-reward-signature'].trim()
+    : '';
+  const payloadStr = JSON.stringify(req.body || {});
+  const expectedSig = crypto
+    .createHmac('sha256', REWARD_WEBHOOK_SECRET)
+    .update(payloadStr)
+    .digest('hex');
+
+  if (!signature || !constantTimeEquals(signature, expectedSig)) {
+    res.status(401).json({ error: 'Invalid callback signature.' });
+    return;
+  }
+
+  const claimId = clampString(req.body?.claimId, 120);
+  const videoId = clampString(req.body?.videoId, 80);
+  const partId = clampString(req.body?.partId, 80);
+  const stepId = clampString(req.body?.stepId, 80);
+  const userId = clampString(req.body?.userId, 80);
+  const provider = clampString(req.body?.provider, 80) || 'approved_provider';
+
+  if (!claimId || !videoId || !partId || !userId) {
+    res.status(400).json({ error: 'Missing required callback fields.' });
+    return;
+  }
+
+  const result = await withDbLock((database) => {
+    if (database.rewardClaims.some((c) => c.claimId === claimId)) {
+      return { status: 409, body: { error: 'Duplicate claim ID rejected.' } };
+    }
+
+    const video = database.videos.find((v) => v.id === videoId);
+    const part = video?.parts?.find((p) => p.id === partId && p.accessMethod === 'verified_reward');
+    if (!video || !part) {
+      return { status: 404, body: { error: 'Target reward-gated part not found.' } };
+    }
+
+    const now = new Date().toISOString();
+    database.rewardClaims.push({
+      claimId,
+      videoId,
+      partId,
+      stepId: stepId || part.requiredSteps[0]?.id || '',
+      userId,
+      provider,
+      createdAt: now,
+    });
+
+    let record = database.partAccessRecords.find(
+      (r) => r.videoId === videoId && r.partId === partId && r.userId === userId,
+    );
+    if (!record) {
+      record = {
+        id: `acc-${crypto.randomUUID().slice(0, 10)}`,
+        videoId,
+        partId,
+        userId,
+        completedStepIds: [],
+        status: 'in_progress',
+        unlockedAt: null,
+        expiresAt: null,
+        grantedBy: null,
+        source: 'verified_reward',
+        updatedAt: now,
+      };
+      database.partAccessRecords.push(record);
+      part.attemptsCount = (part.attemptsCount || 0) + 1;
+    }
+
+    const nextStepId = stepId && part.requiredSteps.some((s) => s.id === stepId)
+      ? stepId
+      : part.requiredSteps.find((s) => !record!.completedStepIds.includes(s.id))?.id;
+
+    if (nextStepId && !record.completedStepIds.includes(nextStepId)) {
+      record.completedStepIds.push(nextStepId);
+    }
+
+    if (record.completedStepIds.length >= part.requiredSteps.length) {
+      record.status = 'unlocked';
+      record.unlockedAt = now;
+      record.expiresAt = part.accessDurationHours > 0
+        ? new Date(Date.now() + part.accessDurationHours * 3600000).toISOString()
+        : null;
+      part.unlocksCount = (part.unlocksCount || 0) + 1;
+    }
+    record.updatedAt = now;
+
+    return { status: 200, body: { ok: true, unlocked: record.status === 'unlocked' } };
+  });
+
+  res.status(result.status).json(result.body);
+});
+
+// Protected Part Download (verifies authorization strictly server-side & counts completed downloads)
+app.post('/api/videos/:videoId/parts/:partId/download', async (req, res) => {
+  const user = getOptionalUser(req);
+  const video = db.videos.find((v) => v.id === req.params.videoId && v.isPublished);
+  if (!video) {
+    res.status(404).json({ error: 'Video not found.' });
+    return;
+  }
+  const part = (video.parts || []).find((p) => p.id === req.params.partId && p.enabled && p.isPublished);
+  if (!part) {
+    res.status(404).json({ error: 'Video part not found.' });
+    return;
+  }
+
+  const access = evaluatePartAccess(video, part, user);
+  if (!access.unlocked) {
+    res.status(403).json({ error: 'Unlock this video part before downloading.' });
+    return;
+  }
+
+  const targetUrl = part.downloadUrl || part.videoUrl;
+  if (!targetUrl || !isSafeHttpOrLocalUrl(targetUrl)) {
+    res.status(404).json({ error: 'No authorized download file is attached to this part yet.' });
+    return;
+  }
+
+  const counts = await withDbLock((database) => {
+    const dbVideo = database.videos.find((v) => v.id === video.id);
+    const dbPart = dbVideo?.parts?.find((p) => p.id === part.id);
+    if (!dbVideo || !dbPart) return { downloadsCount: 0, partDownloadsCount: 0 };
+
+    dbVideo.downloadsCount = (dbVideo.downloadsCount || 0) + 1;
+    dbPart.downloadsCount = (dbPart.downloadsCount || 0) + 1;
+    database.downloads.push({
+      id: `dl-${crypto.randomUUID().slice(0, 10)}`,
+      videoId: dbVideo.id,
+      partId: dbPart.id,
+      userId: user?.id || 'anonymous',
+      createdAt: new Date().toISOString(),
+    });
+    return {
+      downloadsCount: dbVideo.downloadsCount,
+      partDownloadsCount: dbPart.downloadsCount,
+    };
+  });
+
+  res.json({
+    downloadUrl: targetUrl,
+    filename: `${part.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.mp4`,
+    ...counts,
+  });
+});
+
+// Stream local uploaded file safely only if authorized
+app.get('/api/videos/:videoId/parts/:partId/file', (req, res) => {
+  const user = getOptionalUser(req);
+  const video = db.videos.find((v) => v.id === req.params.videoId && v.isPublished);
+  const part = video?.parts?.find((p) => p.id === req.params.partId && p.enabled && p.isPublished);
+  if (!video || !part) {
+    res.status(404).json({ error: 'Part not found.' });
+    return;
+  }
+  const access = evaluatePartAccess(video, part, user);
+  if (!access.unlocked) {
+    res.status(403).json({ error: 'Unauthorized download.' });
+    return;
+  }
+  const targetUrl = part.downloadUrl || part.videoUrl;
+  if (!targetUrl.startsWith('/uploads/')) {
+    res.status(400).json({ error: 'External URL — use POST download endpoint.' });
+    return;
+  }
+  const fileName = path.basename(targetUrl);
+  const resolved = path.resolve(UPLOAD_DIR, fileName);
+  if (!resolved.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'File missing.' });
+    return;
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.download(resolved);
 });
 
 app.post('/api/videos/:id/view', async (req, res) => {
@@ -1297,10 +2122,11 @@ app.post('/api/videos/:id/comments', async (req, res) => {
       parentId,
       createdAt: new Date().toISOString(),
       isHidden: false,
+      likesCount: 0,
     };
     database.comments.push(comment);
     video.commentsCount += 1;
-    return { comment, commentsCount: video.commentsCount };
+    return { comment: { ...comment, likedByMe: false }, commentsCount: video.commentsCount };
   });
 
   if (!result) {
@@ -1308,6 +2134,41 @@ app.post('/api/videos/:id/comments', async (req, res) => {
     return;
   }
   res.status(201).json(result);
+});
+
+app.post('/api/comments/:id/like', async (req, res) => {
+  const user = getOptionalUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Session required to like comments.' });
+    return;
+  }
+  const result = await withDbLock((database) => {
+    const comment = database.comments.find((c) => c.id === req.params.id && !c.isHidden);
+    if (!comment) return null;
+    const idx = database.commentLikes.findIndex(
+      (cl) => cl.commentId === comment.id && cl.userId === user.id,
+    );
+    let liked = false;
+    if (idx >= 0) {
+      database.commentLikes.splice(idx, 1);
+      comment.likesCount = Math.max(0, (comment.likesCount || 0) - 1);
+      liked = false;
+    } else {
+      database.commentLikes.push({
+        commentId: comment.id,
+        userId: user.id,
+        createdAt: new Date().toISOString(),
+      });
+      comment.likesCount = (comment.likesCount || 0) + 1;
+      liked = true;
+    }
+    return { liked, likesCount: comment.likesCount };
+  });
+  if (!result) {
+    res.status(404).json({ error: 'Comment not found.' });
+    return;
+  }
+  res.json(result);
 });
 
 app.delete('/api/comments/:id', async (req, res) => {
@@ -1378,10 +2239,14 @@ app.post('/api/reports', async (req, res) => {
 
   const report = await withDbLock((database) => {
     const video = database.videos.find((v) => v.id === videoId);
+    const commentId = clampString(req.body?.commentId, 80) || undefined;
+    const comment = commentId ? database.comments.find((c) => c.id === commentId) : undefined;
     const entry: StoredReport = {
       id: `rpt-${crypto.randomUUID().slice(0, 10)}`,
       videoId,
       videoTitle: video?.title || 'Platform / General',
+      commentId,
+      commentSnippet: comment?.text.slice(0, 180),
       category,
       reason,
       details,
@@ -1561,7 +2426,10 @@ app.post('/api/admin/auth/login', async (req, res) => {
 app.get('/api/admin/overview', requireAdmin, (_req, res) => {
   res.json({
     stats: computeOverviewStats(),
-    videos: db.videos.map((v) => decorateVideo(v)),
+    videos: db.videos.map((v) => ({
+      ...decorateVideo(v),
+      parts: (v.parts || []).sort((a, b) => a.partNumber - b.partNumber),
+    })),
     categories: [...db.categories].sort((a, b) => a.sortOrder - b.sortOrder),
     users: db.users.map(sanitizeUser),
     comments: db.comments
@@ -1680,13 +2548,16 @@ app.post('/api/admin/videos', requireAdmin, async (req, res) => {
   }
 
   const created = await withDbLock((database) => {
+    const videoId = `vid-${crypto.randomUUID().slice(0, 10)}`;
+    const resolvedThumbnail =
+      thumbnailUrl || '/src/assets/images/hero_crimson_studio_1797665936190.jpg';
     const entry: StoredVideo = {
-      id: `vid-${crypto.randomUUID().slice(0, 10)}`,
+      id: videoId,
       title,
       description,
       categoryId: categoryId || database.categories[0]?.id || 'cat-originals',
       videoUrl,
-      thumbnailUrl: thumbnailUrl || '/src/assets/images/hero_crimson_studio_1797665936190.jpg',
+      thumbnailUrl: resolvedThumbnail,
       duration,
       durationSeconds: parseDurationToSeconds(duration),
       isHD,
@@ -1698,10 +2569,18 @@ app.post('/api/admin/videos', requireAdmin, async (req, res) => {
       ownerConsentVerified,
       uploadDate: new Date().toISOString(),
       viewsCount: 0,
+      downloadsCount: 0,
       likesCount: 0,
       commentsCount: 0,
       qualityOptions: isHD ? ['1080p HD', '720p', '480p'] : ['720p', '480p'],
       uploadedBy: adminSession.phoneOrContact,
+      parts: buildDefaultParts(
+        videoId,
+        resolvedThumbnail,
+        videoUrl,
+        isHD ? 'HD' : 'SD',
+        accessRule === 'free' ? 'free' : 'premium',
+      ).slice(0, 2),
     };
     database.videos.unshift(entry);
     if (entry.isPublished) {
@@ -2128,6 +3007,262 @@ app.post('/api/admin/admins', requireAdmin, async (req, res) => {
     }
     res.status(500).json({ error: 'Failed to create administrator.' });
   }
+});
+
+// ---------------- Admin Multi-Part Video Management & Access Control ----------------
+
+app.get('/api/admin/multipart/stats', requireAdmin, (_req, res) => {
+  res.json(computeMultiPartStats());
+});
+
+app.post('/api/admin/videos/:id/parts', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const videoId = req.params.id;
+  const title = clampString(req.body?.title, 120);
+  const thumbnailUrl = clampString(req.body?.thumbnailUrl, 600);
+  const videoUrl = clampString(req.body?.videoUrl, 600);
+  const downloadUrl = clampString(req.body?.downloadUrl, 600);
+  const quality: 'HD' | 'SD' = req.body?.quality === 'SD' ? 'SD' : 'HD';
+  const accessMethod: PartAccessMethod = (
+    ['free', 'premium', 'admin_approved', 'verified_reward'].includes(req.body?.accessMethod)
+      ? req.body.accessMethod
+      : 'free'
+  ) as PartAccessMethod;
+  const accessDurationHours = Math.max(0, Math.min(8760, Number(req.body?.accessDurationHours) || 0));
+  const stepCount = Math.max(1, Math.min(4, Number(req.body?.stepCount) || (accessMethod === 'verified_reward' ? 4 : 1)));
+
+  if (!title) {
+    res.status(400).json({ error: 'Part title is required.' });
+    return;
+  }
+  if (!isSafeHttpOrLocalUrl(videoUrl, true) || !isSafeHttpOrLocalUrl(downloadUrl, true) || !isSafeHttpOrLocalUrl(thumbnailUrl, true)) {
+    res.status(400).json({ error: 'All part URLs must be valid http/https or uploaded paths.' });
+    return;
+  }
+
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === videoId);
+    if (!video) return { status: 404, body: { error: 'Video not found.' } };
+    if (!Array.isArray(video.parts)) video.parts = [];
+    if (video.parts.length >= 20) {
+      return { status: 400, body: { error: 'Maximum of 20 parts per video reached.' } };
+    }
+    const partId = `${video.id}-p${crypto.randomUUID().slice(0, 6)}`;
+    const part: StoredVideoPart = {
+      id: partId,
+      partNumber: video.parts.length + 1,
+      title,
+      thumbnailUrl: thumbnailUrl || video.thumbnailUrl,
+      videoUrl,
+      downloadUrl: downloadUrl || videoUrl,
+      quality,
+      enabled: req.body?.enabled !== false,
+      isPublished: req.body?.isPublished !== false,
+      accessMethod,
+      accessDurationHours,
+      requiredSteps: buildUnlockSteps(partId, accessMethod, stepCount),
+      downloadsCount: 0,
+      unlocksCount: 0,
+      attemptsCount: 0,
+    };
+    video.parts.push(part);
+    addActivityLog(
+      database,
+      adminSession,
+      'PART_CREATED',
+      'video_part',
+      part.id,
+      `Added "${part.title}" to "${video.title}"`,
+    );
+    return { status: 201, body: { part } };
+  });
+
+  res.status(result.status).json(result.body);
+});
+
+app.patch('/api/admin/videos/:id/parts/:partId', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === req.params.id);
+    const part = video?.parts?.find((p) => p.id === req.params.partId);
+    if (!video || !part) return { status: 404, body: { error: 'Part not found.' } };
+
+    if (req.body?.title !== undefined) part.title = clampString(req.body.title, 120) || part.title;
+    if (req.body?.thumbnailUrl !== undefined && isSafeHttpOrLocalUrl(clampString(req.body.thumbnailUrl, 600), true)) {
+      part.thumbnailUrl = clampString(req.body.thumbnailUrl, 600) || video.thumbnailUrl;
+    }
+    if (req.body?.videoUrl !== undefined && isSafeHttpOrLocalUrl(clampString(req.body.videoUrl, 600), true)) {
+      part.videoUrl = clampString(req.body.videoUrl, 600);
+    }
+    if (req.body?.downloadUrl !== undefined && isSafeHttpOrLocalUrl(clampString(req.body.downloadUrl, 600), true)) {
+      part.downloadUrl = clampString(req.body.downloadUrl, 600);
+    }
+    if (req.body?.quality === 'HD' || req.body?.quality === 'SD') part.quality = req.body.quality;
+    if (typeof req.body?.enabled === 'boolean') part.enabled = req.body.enabled;
+    if (typeof req.body?.isPublished === 'boolean') part.isPublished = req.body.isPublished;
+    if (typeof req.body?.accessDurationHours === 'number' && Number.isFinite(req.body.accessDurationHours)) {
+      part.accessDurationHours = Math.max(0, Math.min(8760, Math.round(req.body.accessDurationHours)));
+    }
+    if (['free', 'premium', 'admin_approved', 'verified_reward'].includes(req.body?.accessMethod)) {
+      const nextMethod = req.body.accessMethod as PartAccessMethod;
+      const stepCount = Number(req.body?.stepCount) || (nextMethod === 'verified_reward' ? 4 : part.requiredSteps.length);
+      part.accessMethod = nextMethod;
+      part.requiredSteps = buildUnlockSteps(part.id, nextMethod, stepCount);
+    }
+    if (Array.isArray(req.body?.requiredSteps) && req.body.requiredSteps.length > 0 && req.body.requiredSteps.length <= 4) {
+      part.requiredSteps = req.body.requiredSteps.map((s: StoredUnlockStep, idx: number) => ({
+        id: s.id || `${part.id}-step-${idx + 1}`,
+        stepNumber: idx + 1,
+        label: clampString(s.label, 80) || `Step ${idx + 1}`,
+        description: clampString(s.description, 220),
+        kind: (['confirm_free', 'membership', 'admin_approval', 'provider_callback'].includes(s.kind)
+          ? s.kind
+          : 'admin_approval') as StoredUnlockStep['kind'],
+      }));
+    }
+
+    addActivityLog(
+      database,
+      adminSession,
+      'PART_UPDATED',
+      'video_part',
+      part.id,
+      `Updated part "${part.title}" (${part.quality}, ${part.accessMethod})`,
+    );
+    return { status: 200, body: { part } };
+  });
+
+  res.status(result.status).json(result.body);
+});
+
+app.delete('/api/admin/videos/:id/parts/:partId', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === req.params.id);
+    if (!video || !Array.isArray(video.parts)) return { status: 404, body: { error: 'Video not found.' } };
+    const idx = video.parts.findIndex((p) => p.id === req.params.partId);
+    if (idx < 0) return { status: 404, body: { error: 'Part not found.' } };
+    const [removed] = video.parts.splice(idx, 1);
+    video.parts.forEach((p, i) => {
+      p.partNumber = i + 1;
+    });
+    database.partAccessRecords = database.partAccessRecords.filter((r) => r.partId !== removed.id);
+    addActivityLog(
+      database,
+      adminSession,
+      'PART_DELETED',
+      'video_part',
+      removed.id,
+      `Removed part "${removed.title}" from "${video.title}"`,
+    );
+    return { status: 200, body: { ok: true } };
+  });
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/admin/videos/:id/parts/reorder', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds.map(String) : [];
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === req.params.id);
+    if (!video || !Array.isArray(video.parts)) return { status: 404, body: { error: 'Video not found.' } };
+    const map = new Map(video.parts.map((p) => [p.id, p]));
+    const next: StoredVideoPart[] = [];
+    for (const id of orderedIds) {
+      const p = map.get(id);
+      if (p) {
+        next.push(p);
+        map.delete(id);
+      }
+    }
+    for (const leftover of map.values()) next.push(leftover);
+    next.forEach((p, i) => {
+      p.partNumber = i + 1;
+    });
+    video.parts = next;
+    addActivityLog(database, adminSession, 'PARTS_REORDERED', 'video', video.id, `Reordered parts for "${video.title}"`);
+    return { status: 200, body: { parts: video.parts } };
+  });
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/admin/access/grant', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const videoId = clampString(req.body?.videoId, 80);
+  const partId = clampString(req.body?.partId, 80);
+  const userId = clampString(req.body?.userId, 80);
+  const durationHours = Number(req.body?.durationHours);
+
+  const result = await withDbLock((database) => {
+    const video = database.videos.find((v) => v.id === videoId);
+    const part = video?.parts?.find((p) => p.id === partId);
+    if (!video || !part || !userId) return { status: 404, body: { error: 'Video, part, or user not found.' } };
+
+    const hours = Number.isFinite(durationHours) && durationHours >= 0 ? durationHours : part.accessDurationHours;
+    const now = new Date().toISOString();
+    const expiresAt = hours > 0 ? new Date(Date.now() + hours * 3600000).toISOString() : null;
+
+    let record = database.partAccessRecords.find(
+      (r) => r.videoId === videoId && r.partId === partId && r.userId === userId,
+    );
+    if (!record) {
+      record = {
+        id: `acc-${crypto.randomUUID().slice(0, 10)}`,
+        videoId,
+        partId,
+        userId,
+        completedStepIds: part.requiredSteps.map((s) => s.id),
+        status: 'unlocked',
+        unlockedAt: now,
+        expiresAt,
+        grantedBy: adminSession.phoneOrContact,
+        source: 'admin_approved',
+        updatedAt: now,
+      };
+      database.partAccessRecords.push(record);
+    } else {
+      record.completedStepIds = part.requiredSteps.map((s) => s.id);
+      record.status = 'unlocked';
+      record.unlockedAt = now;
+      record.expiresAt = expiresAt;
+      record.grantedBy = adminSession.phoneOrContact;
+      record.updatedAt = now;
+    }
+    part.unlocksCount = (part.unlocksCount || 0) + 1;
+    addActivityLog(
+      database,
+      adminSession,
+      'ACCESS_GRANTED',
+      'part_access',
+      record.id,
+      `Granted ${userId} access to "${part.title}" (${hours > 0 ? `${hours}h` : 'permanent'})`,
+    );
+    return { status: 200, body: { record } };
+  });
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/admin/access/revoke', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const recordId = clampString(req.body?.recordId, 80);
+  const result = await withDbLock((database) => {
+    const record = database.partAccessRecords.find((r) => r.id === recordId);
+    if (!record) return { status: 404, body: { error: 'Access record not found.' } };
+    record.status = 'revoked';
+    record.completedStepIds = [];
+    record.expiresAt = null;
+    record.updatedAt = new Date().toISOString();
+    addActivityLog(
+      database,
+      adminSession,
+      'ACCESS_REVOKED',
+      'part_access',
+      record.id,
+      `Revoked access for ${record.userId} on part ${record.partId}`,
+    );
+    return { status: 200, body: { record } };
+  });
+  res.status(result.status).json(result.body);
 });
 
 // Unknown API routes

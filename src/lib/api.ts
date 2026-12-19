@@ -23,6 +23,10 @@ export function setGuestIdHeader(guestId: string | null) {
   memoryGuestId = guestId;
 }
 
+export function getGuestIdHeader(): string | null {
+  return memoryGuestId;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { useAdminAuth?: boolean } = {},

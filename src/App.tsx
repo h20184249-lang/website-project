@@ -19,6 +19,7 @@ import type {
   Advertisement,
   AppSection,
   Category,
+  CommentItem,
   NotificationItem,
   UserProfile,
   VideoItem,
@@ -69,7 +70,7 @@ export default function App() {
     }
   });
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
-  const [reportTarget, setReportTarget] = useState<VideoItem | null>(null);
+  const [reportTarget, setReportTarget] = useState<{ video: VideoItem; comment?: CommentItem } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -716,7 +717,7 @@ export default function App() {
                     detailAd={adsByPlacement.video_detail}
                     onBack={() => navigateTo('home')}
                     onSelectVideo={openVideo}
-                    onOpenReport={(vid) => setReportTarget(vid)}
+                    onOpenReport={(vid, cmt) => setReportTarget({ video: vid, comment: cmt })}
                     onOpenAuth={() => setAuthModalMode('login')}
                     onVideoUpdated={handleVideoUpdated}
                     onToast={showToast}
@@ -860,11 +861,13 @@ export default function App() {
         />
       )}
 
-      {/* Report / Copyright Takedown Modal */}
+      {/* Report / Copyright Takedown / Comment Report Modal */}
       {reportTarget && (
         <ReportModal
-          videoId={reportTarget.id}
-          videoTitle={reportTarget.title}
+          videoId={reportTarget.video.id}
+          videoTitle={reportTarget.video.title}
+          commentId={reportTarget.comment?.id}
+          commentSnippet={reportTarget.comment?.text}
           onClose={() => setReportTarget(null)}
           onSubmitted={() => showToast('Report received by moderation team.')}
         />

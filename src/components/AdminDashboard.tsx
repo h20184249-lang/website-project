@@ -9,6 +9,7 @@ import {
   Flag,
   FolderTree,
   Image,
+  Layers,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -55,6 +56,7 @@ import { apiRequest, getAdminToken, setAdminToken } from '../lib/api';
 import { formatCount, formatRelativeDate } from '../lib/format';
 import { AdSlot } from './AdSlot';
 import { BrandMark } from './BrandMark';
+import { MultiPartAdminPanel } from './MultiPartAdminPanel';
 
 interface AdminDashboardProps {
   onExitToSite: () => void;
@@ -85,6 +87,7 @@ interface AdminOverviewResponse {
 const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
   { key: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
   { key: 'videos', label: 'Video Management', icon: Film },
+  { key: 'multipart', label: 'Multi-Part Videos', icon: Layers },
   { key: 'upload', label: 'Upload Video', icon: Upload },
   { key: 'categories', label: 'Categories', icon: FolderTree },
   { key: 'users', label: 'User Management', icon: Users },
@@ -1005,6 +1008,19 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                   </div>
                 )}
 
+                {/* 2b. MULTI-PART VIDEO MANAGEMENT */}
+                {activeTab === 'multipart' && (
+                  <MultiPartAdminPanel
+                    videos={data.videos}
+                    users={data.users}
+                    onChanged={async () => {
+                      await loadOverview();
+                      onDataChanged();
+                    }}
+                    onToast={onToast}
+                  />
+                )}
+
                 {/* 3. UPLOAD VIDEO */}
                 {activeTab === 'upload' && (
                   <form
@@ -1665,6 +1681,11 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                               </span>
                             </div>
                             <p className="text-sm font-medium text-white">{r.reason}</p>
+                            {r.commentId && r.commentSnippet && (
+                              <p className="text-xs text-neutral-300 px-3 py-2 rounded-lg bg-[#15151a] border border-white/[0.06] italic">
+                                Reported comment: &ldquo;{r.commentSnippet}&rdquo;
+                              </p>
+                            )}
                             {r.details && <p className="text-xs text-neutral-300">{r.details}</p>}
                             <div className="flex flex-wrap gap-2 pt-2">
                               {(['reviewed', 'resolved', 'takedown'] as const).map((status) => (

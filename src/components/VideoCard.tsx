@@ -81,6 +81,12 @@ export function VideoCard({ video, onSelect, compact = false }: VideoCardProps) 
           <span>{video.categoryName || 'Originals'}</span>
           <span aria-hidden="true">·</span>
           <span>{formatRelativeDate(video.uploadDate)}</span>
+          {(video.partsCount || 0) > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#ff4588] font-medium">{video.partsCount} parts</span>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-3 mt-2 pt-2 border-t border-white/[0.06] text-[11px] text-neutral-400 tabular-nums">

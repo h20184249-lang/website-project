@@ -6,6 +6,8 @@ import { apiRequest } from '../lib/api';
 interface ReportModalProps {
   videoId: string;
   videoTitle: string;
+  commentId?: string;
+  commentSnippet?: string;
   onClose: () => void;
   onSubmitted: () => void;
 }
@@ -19,8 +21,15 @@ const REPORT_CATEGORIES: Array<{ value: ReportCategory; label: string }> = [
   { value: 'other', label: 'Other Policy Issue' },
 ];
 
-export function ReportModal({ videoId, videoTitle, onClose, onSubmitted }: ReportModalProps) {
-  const [category, setCategory] = useState<ReportCategory>('copyright');
+export function ReportModal({
+  videoId,
+  videoTitle,
+  commentId,
+  commentSnippet,
+  onClose,
+  onSubmitted,
+}: ReportModalProps) {
+  const [category, setCategory] = useState<ReportCategory>(commentId ? 'spam' : 'copyright');
   const [reason, setReason] = useState('');
   const [details, setDetails] = useState('');
   const [contactInfo, setContactInfo] = useState('');
@@ -40,6 +49,7 @@ export function ReportModal({ videoId, videoTitle, onClose, onSubmitted }: Repor
         method: 'POST',
         body: JSON.stringify({
           videoId,
+          commentId,
           category,
           reason: reason.trim(),
           details: details.trim(),
@@ -62,8 +72,12 @@ export function ReportModal({ videoId, videoTitle, onClose, onSubmitted }: Repor
           <div className="flex items-center gap-2.5">
             <Flag className="w-5 h-5 text-[#ed003b] shrink-0" />
             <div>
-              <h2 className="text-lg font-bold text-white">Report / Takedown Request</h2>
-              <p className="text-xs text-neutral-400 line-clamp-1">{videoTitle}</p>
+              <h2 className="text-lg font-bold text-white">
+                {commentId ? 'Report Comment' : 'Report / Takedown Request'}
+              </h2>
+              <p className="text-xs text-neutral-400 line-clamp-1">
+                {commentSnippet ? `"${commentSnippet}"` : videoTitle}
+              </p>
             </div>
           </div>
           <button

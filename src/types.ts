@@ -1,5 +1,103 @@
 export type AccessRule = 'free' | 'premium' | 'membership';
 
+export type PartAccessMethod =
+  | 'free'
+  | 'premium'
+  | 'admin_approved'
+  | 'verified_reward';
+
+export type PartAccessStatus =
+  | 'in_progress'
+  | 'pending_approval'
+  | 'unlocked'
+  | 'revoked'
+  | 'expired';
+
+export interface UnlockStep {
+  id: string;
+  stepNumber: number;
+  label: string;
+  description: string;
+  kind: 'confirm_free' | 'membership' | 'admin_approval' | 'provider_callback';
+}
+
+export interface PartAccessState {
+  unlocked: boolean;
+  status: PartAccessStatus;
+  completedStepIds: string[];
+  completedStepsCount: number;
+  totalSteps: number;
+  expiresAt: string | null;
+  remainingSeconds: number | null;
+  canDownload: boolean;
+  accessMethod: PartAccessMethod;
+  message: string;
+}
+
+export interface VideoPart {
+  id: string;
+  partNumber: number;
+  title: string;
+  thumbnailUrl: string;
+  videoUrl: string;
+  downloadUrl: string;
+  quality: 'HD' | 'SD';
+  enabled: boolean;
+  isPublished: boolean;
+  accessMethod: PartAccessMethod;
+  accessDurationHours: number;
+  requiredSteps: UnlockStep[];
+  downloadsCount: number;
+  unlocksCount: number;
+  attemptsCount: number;
+  accessState?: PartAccessState;
+}
+
+export interface PartAccessRecord {
+  id: string;
+  videoId: string;
+  videoTitle?: string;
+  partId: string;
+  partTitle?: string;
+  userId: string;
+  username?: string;
+  completedStepIds: string[];
+  status: PartAccessStatus;
+  unlockedAt: string | null;
+  expiresAt: string | null;
+  grantedBy: string | null;
+  source: PartAccessMethod;
+  updatedAt: string;
+}
+
+export interface MultiPartStats {
+  totalViews: number;
+  totalDownloads: number;
+  totalLikes: number;
+  totalComments: number;
+  totalUnlockedParts: number;
+  totalUnlockAttempts: number;
+  unlockSuccessRate: number;
+  mostDownloadedVideos: Array<{
+    id: string;
+    title: string;
+    downloadsCount: number;
+    viewsCount: number;
+    partsCount: number;
+  }>;
+  mostPopularParts: Array<{
+    videoId: string;
+    videoTitle: string;
+    partId: string;
+    partTitle: string;
+    quality: 'HD' | 'SD';
+    unlocksCount: number;
+    downloadsCount: number;
+    accessMethod: PartAccessMethod;
+  }>;
+  accessRecords: PartAccessRecord[];
+}
+
 export type AdPlacementKey =
   | 'homepage_banner'
   | 'between_sections'
@@ -52,12 +150,15 @@ export interface VideoItem {
   ownerConsentVerified: boolean;
   uploadDate: string;
   viewsCount: number;
+  downloadsCount?: number;
   likesCount: number;
   commentsCount: number;
   qualityOptions: string[];
   uploadedBy: string;
   likedByMe?: boolean;
   favoritedByMe?: boolean;
+  parts?: VideoPart[];
+  partsCount?: number;
 }
 
 export interface UserProfile {
@@ -87,6 +188,8 @@ export interface CommentItem {
   parentId: string | null;
   createdAt: string;
   isHidden: boolean;
+  likesCount?: number;
+  likedByMe?: boolean;
 }
 
 export interface Advertisement {
@@ -107,6 +210,8 @@ export interface ReportItem {
   id: string;
   videoId: string;
   videoTitle: string;
+  commentId?: string;
+  commentSnippet?: string;
   category: ReportCategory;
   reason: string;
   details: string;
@@ -215,6 +320,7 @@ export type AppSection =
 export type AdminTab =
   | 'overview'
   | 'videos'
+  | 'multipart'
   | 'upload'
   | 'categories'
   | 'users'
