@@ -42,6 +42,21 @@ import { VideoWatchView } from './components/VideoWatchView';
 const AGE_CONFIRMED_KEY = 'ppg_age_confirmed_v1';
 const GUEST_ID_KEY = 'ppg_guest_id_v1';
 
+// Deduplicates automatic guest creation across concurrent mounts (e.g., React StrictMode)
+let inFlightGuestPromise: Promise<{ user: UserProfile; token: string | null }> | null = null;
+
+function ensureGuestSession(legacyGuestId: string | null): Promise<{ user: UserProfile; token: string | null }> {
+  if (!inFlightGuestPromise) {
+    inFlightGuestPromise = apiRequest<{ user: UserProfile; token: string | null }>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify(legacyGuestId ? { guestId: legacyGuestId } : {}),
+    }).finally(() => {
+      inFlightGuestPromise = null;
+    });
+  }
+  return inFlightGuestPromise;
+}
+
 export default function App() {
   const [section, setSection] = useState<AppSection>('home');
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
@@ -92,24 +107,8 @@ export default function App() {
         setGuestIdHeader(savedGuestId);
       }
 
-      // Ensure a persistent guest account exists automatically on first visit
-      let activeUser: UserProfile | null = null;
-      if (!savedGuestId) {
-        const guestRes = await apiRequest<{ user: UserProfile; token: string }>('/api/auth/guest', {
-          method: 'POST',
-          body: JSON.stringify({}),
-        });
-        activeUser = guestRes.user;
-        setGuestIdHeader(guestRes.user.id);
-        setUserToken(guestRes.token);
-        try {
-          localStorage.setItem(GUEST_ID_KEY, guestRes.user.id);
-        } catch {
-          // Ignore storage restrictions
-        }
-      }
-
-      const data = await apiRequest<{
+      // 1. Check existing persistent session (HttpOnly cookie or legacy guest ID) first
+      let data = await apiRequest<{
         settings: WebsiteSettings;
         categories: Category[];
         videos: VideoItem[];
@@ -118,12 +117,42 @@ export default function App() {
         currentUser: UserProfile | null;
       }>('/api/bootstrap');
 
+      let activeUser = data.currentUser;
+
+      // 2. Only create a guest account if no active session exists yet (never duplicates on refresh)
+      if (!activeUser) {
+        const guestRes = await ensureGuestSession(savedGuestId);
+        activeUser = guestRes.user;
+        setGuestIdHeader(guestRes.user.id);
+        if (guestRes.token) {
+          setUserToken(guestRes.token);
+        }
+        try {
+          localStorage.setItem(GUEST_ID_KEY, guestRes.user.id);
+        } catch {
+          // Ignore storage restrictions
+        }
+        // Refresh bootstrap with the newly bound guest session so liked/saved flags match
+        data = await apiRequest<typeof data>('/api/bootstrap');
+        activeUser = data.currentUser || activeUser;
+      } else if (activeUser.role === 'guest') {
+        setGuestIdHeader(activeUser.id);
+        try {
+          localStorage.setItem(GUEST_ID_KEY, activeUser.id);
+        } catch {
+          // Ignore storage restrictions
+        }
+      } else {
+        // Permanent member session restored via HttpOnly cookie; clear stale guest fallback
+        setGuestIdHeader(null);
+      }
+
       setSettings(data.settings);
       setCategories(data.categories);
       setVideos(data.videos);
       setAdvertisements(data.advertisements);
       setNotifications(data.notifications);
-      setCurrentUser(data.currentUser || activeUser);
+      setCurrentUser(activeUser);
       setLoadError('');
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to server.');
@@ -168,17 +197,27 @@ export default function App() {
       // Non-blocking
     }
     setUserToken(null);
-    const guestRes = await apiRequest<{ user: UserProfile; token: string }>('/api/auth/guest', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-    setCurrentUser(guestRes.user);
-    setGuestIdHeader(guestRes.user.id);
-    setUserToken(guestRes.token);
+    setGuestIdHeader(null);
     try {
-      localStorage.setItem(GUEST_ID_KEY, guestRes.user.id);
+      localStorage.removeItem(GUEST_ID_KEY);
     } catch {
       // Ignore
+    }
+    try {
+      const guestRes = await apiRequest<{ user: UserProfile; token: string | null }>('/api/auth/guest', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setCurrentUser(guestRes.user);
+      setGuestIdHeader(guestRes.user.id);
+      if (guestRes.token) setUserToken(guestRes.token);
+      try {
+        localStorage.setItem(GUEST_ID_KEY, guestRes.user.id);
+      } catch {
+        // Ignore
+      }
+    } catch {
+      setCurrentUser(null);
     }
     showToast('Signed out. Switched back to guest browsing.');
     loadBootstrap();

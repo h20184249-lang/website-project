@@ -247,13 +247,16 @@ export function VideoWatchView({
       // Safe download trigger for local or authorized external HTTPS files
       const isLocal = res.downloadUrl.startsWith('/uploads/');
       if (isLocal) {
-        const headers: Record<string, string> = {};
+        const headers: Record<string, string> = {
+          'X-Requested-With': 'POM-POM-GROUP',
+        };
         const token = getUserToken();
         const guestId = getGuestIdHeader();
         if (token) headers.Authorization = `Bearer ${token}`;
         if (guestId) headers['x-guest-id'] = guestId;
 
         const fileRes = await fetch(`/api/videos/${video.id}/parts/${part.id}/file`, {
+          credentials: 'include',
           headers,
         });
         if (!fileRes.ok) {

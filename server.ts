@@ -10,8 +10,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const OWNER_ADMIN_PHONE = (process.env.OWNER_ADMIN_PHONE || '01727936180').trim();
+const OWNER_ADMIN_PHONE_RAW = (process.env.OWNER_ADMIN_PHONE || '01727936180').trim();
 const ENV_ADMIN_PASSCODE = (process.env.ADMIN_PASSCODE || '').trim();
+const ENV_ADMIN_SETUP_CODE = (process.env.ADMIN_SETUP_CODE || '').trim();
+const SMS_WEBHOOK_URL = (process.env.SMS_WEBHOOK_URL || '').trim();
+const SMS_WEBHOOK_TOKEN = (process.env.SMS_WEBHOOK_TOKEN || '').trim();
 const REWARD_WEBHOOK_SECRET = (process.env.REWARD_WEBHOOK_SECRET || '').trim();
 const DATA_DIR = path.resolve(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -256,9 +259,30 @@ interface StoredNotification {
   targetVideoId?: string;
 }
 
+interface StoredSession {
+  tokenHash: string;
+  subjectId: string;
+  type: 'admin' | 'user';
+  role: 'owner' | 'admin' | 'member' | 'guest';
+  phoneOrContact: string;
+  createdAt: string;
+  expiresAt: number;
+}
+
+interface StoredOtpChallenge {
+  phone: string;
+  codeHash: string;
+  codeSalt: string;
+  expiresAt: number;
+  attempts: number;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   admins: StoredAdmin[];
+  sessions: StoredSession[];
+  otpChallenges: StoredOtpChallenge[];
   videos: StoredVideo[];
   categories: StoredCategory[];
   likes: StoredLike[];
@@ -331,43 +355,211 @@ function todayBucket(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-// ---------------- Session Store (Server Memory) ----------------
+function normalizePhone(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let cleaned = raw.replace(/[\s\-().]/g, '').trim();
+  if (cleaned.startsWith('+88')) cleaned = cleaned.slice(3);
+  else if (cleaned.startsWith('880') && cleaned.length === 13) cleaned = cleaned.slice(2);
+  return cleaned;
+}
+
+function isValidPhone(normalized: string): boolean {
+  return /^\+?\d{7,15}$/.test(normalized);
+}
+
+const OWNER_ADMIN_PHONE = normalizePhone(OWNER_ADMIN_PHONE_RAW) || '01727936180';
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+// ---------------- Persistent Session & Cookie Helpers ----------------
+
+const USER_COOKIE_NAME = 'ppg_user_sid';
+const ADMIN_COOKIE_NAME = 'ppg_admin_sid';
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const USER_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
 interface SessionEntry {
-  token: string;
+  tokenHash: string;
   subjectId: string;
   type: 'admin' | 'user';
   role: 'owner' | 'admin' | 'member' | 'guest';
   phoneOrContact: string;
   expiresAt: number;
+  authSource: 'bearer' | 'cookie';
 }
 
-const sessions = new Map<string, SessionEntry>();
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-
-function createSession(entry: Omit<SessionEntry, 'token' | 'expiresAt'>): SessionEntry {
-  const token = crypto.randomBytes(32).toString('hex');
-  const full: SessionEntry = {
-    ...entry,
-    token,
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  };
-  sessions.set(token, full);
-  return full;
-}
-
-function getBearerSession(req: Request): SessionEntry | null {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) return null;
-  const token = auth.slice(7).trim();
-  if (!token) return null;
-  const session = sessions.get(token);
-  if (!session) return null;
-  if (Date.now() > session.expiresAt) {
-    sessions.delete(token);
-    return null;
+function parseCookies(req: Request): Record<string, string> {
+  const raw = req.headers.cookie;
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'string') return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
   }
-  return session;
+  return out;
+}
+
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const xfProto = req.headers['x-forwarded-proto'];
+  if (typeof xfProto === 'string' && xfProto.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.startsWith('https://')) {
+    return true;
+  }
+  return false;
+}
+
+function appendSetCookie(res: Response, cookieStr: string): void {
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', [cookieStr]);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookieStr]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookieStr]);
+  }
+}
+
+function setSessionCookie(
+  req: Request,
+  res: Response,
+  name: string,
+  token: string,
+  maxAgeSeconds: number,
+): void {
+  const attrs = [
+    `${name}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+  ];
+  if (isSecureRequest(req)) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  appendSetCookie(res, attrs.join('; '));
+}
+
+function clearSessionCookie(req: Request, res: Response, name: string): void {
+  setSessionCookie(req, res, name, '', 0);
+}
+
+function pruneExpiredSessions(database: DatabaseSchema): void {
+  const now = Date.now();
+  if (!Array.isArray(database.sessions)) database.sessions = [];
+  database.sessions = database.sessions.filter((s) => s.expiresAt > now);
+  if (database.sessions.length > 5000) {
+    database.sessions = database.sessions.slice(-5000);
+  }
+}
+
+async function createPersistentSession(
+  entry: Omit<StoredSession, 'tokenHash' | 'createdAt' | 'expiresAt'>,
+): Promise<{ token: string; session: StoredSession }> {
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashToken(token);
+  const ttl = entry.type === 'admin' ? ADMIN_SESSION_TTL_MS : USER_SESSION_TTL_MS;
+  const full: StoredSession = {
+    ...entry,
+    tokenHash,
+    createdAt: new Date().toISOString(),
+    expiresAt: Date.now() + ttl,
+  };
+  await withDbLock((database) => {
+    pruneExpiredSessions(database);
+    database.sessions.push(full);
+  });
+  return { token, session: full };
+}
+
+function lookupStoredSession(token: string, expectedType?: 'admin' | 'user'): StoredSession | null {
+  if (!token) return null;
+  const tokenHash = hashToken(token);
+  const found = db.sessions.find((s) => s.tokenHash === tokenHash);
+  if (!found) return null;
+  if (expectedType && found.type !== expectedType) return null;
+  if (Date.now() > found.expiresAt) return null;
+  return found;
+}
+
+function getSessionFromRequest(req: Request, expectedType: 'admin' | 'user'): SessionEntry | null {
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith('Bearer ')) {
+    const token = auth.slice(7).trim();
+    const found = lookupStoredSession(token, expectedType);
+    if (found) {
+      return {
+        tokenHash: found.tokenHash,
+        subjectId: found.subjectId,
+        type: found.type,
+        role: found.role,
+        phoneOrContact: found.phoneOrContact,
+        expiresAt: found.expiresAt,
+        authSource: 'bearer',
+      };
+    }
+  }
+  const cookies = parseCookies(req);
+  const cookieName = expectedType === 'admin' ? ADMIN_COOKIE_NAME : USER_COOKIE_NAME;
+  const cookieToken = cookies[cookieName];
+  if (cookieToken) {
+    const found = lookupStoredSession(cookieToken, expectedType);
+    if (found) {
+      return {
+        tokenHash: found.tokenHash,
+        subjectId: found.subjectId,
+        type: found.type,
+        role: found.role,
+        phoneOrContact: found.phoneOrContact,
+        expiresAt: found.expiresAt,
+        authSource: 'cookie',
+      };
+    }
+  }
+  return null;
+}
+
+function isSameOriginHeader(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== 'string') return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim().toLowerCase()
+      : '';
+    const hostHeader = typeof req.headers.host === 'string'
+      ? req.headers.host.trim().toLowerCase()
+      : '';
+    return (
+      (Boolean(forwardedHost) && originHost === forwardedHost) ||
+      (Boolean(hostHeader) && originHost === hostHeader)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function passesCsrfCheck(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  if (isSameOriginHeader(req)) return true;
+  const xrw = req.headers['x-requested-with'];
+  if (typeof xrw === 'string' && xrw.trim().length > 0) return true;
+  return false;
 }
 
 // ---------------- Atomic JSON Database & Lock ----------------
@@ -692,6 +884,8 @@ function createInitialDb(): DatabaseSchema {
         lastLoginAt: null,
       },
     ],
+    sessions: [],
+    otpChallenges: [],
     videos,
     categories,
     likes: [],
@@ -783,7 +977,10 @@ function loadDb(): DatabaseSchema {
           lastLoginAt: null,
         });
       }
-      // Backfill new multi-part collections on existing persisted databases
+      // Backfill new multi-part & persistent session collections on existing databases
+      if (!Array.isArray(parsed.sessions)) parsed.sessions = [];
+      if (!Array.isArray(parsed.otpChallenges)) parsed.otpChallenges = [];
+      pruneExpiredSessions(parsed);
       if (!Array.isArray(parsed.commentLikes)) parsed.commentLikes = [];
       if (!Array.isArray(parsed.partAccessRecords)) parsed.partAccessRecords = [];
       if (!Array.isArray(parsed.rewardClaims)) parsed.rewardClaims = [];
@@ -1262,7 +1459,9 @@ function computeMultiPartStats() {
 function computeOverviewStats() {
   const today = todayBucket();
   const oneDayAgo = Date.now() - 86400000;
+  const totalUsers = db.users.length;
   const totalRegisteredUsers = db.users.filter((u) => u.role === 'member').length;
+  const totalGuestUsers = db.users.filter((u) => u.role === 'guest').length;
   const activeGuestUsers = db.users.filter(
     (u) => u.role === 'guest' && new Date(u.lastActiveAt).getTime() >= oneDayAgo,
   ).length;
@@ -1271,6 +1470,7 @@ function computeOverviewStats() {
   const premiumVideos = db.videos.filter((v) => v.isPremium).length;
   const totalViews = db.videos.reduce((acc, v) => acc + v.viewsCount, 0);
   const viewsToday = db.views.filter((v) => v.dayBucket === today).length;
+  const totalDownloads = db.videos.reduce((acc, v) => acc + (v.downloadsCount || 0), 0);
   const totalLikes = db.likes.length;
   const totalComments = db.comments.length;
   const pendingReports = db.reports.filter((r) => r.status === 'pending').length;
@@ -1297,13 +1497,16 @@ function computeOverviewStats() {
   });
 
   return {
+    totalUsers,
     totalRegisteredUsers,
+    totalGuestUsers,
     activeGuestUsers,
     totalVideos,
     publishedVideos,
     premiumVideos,
     totalViews,
     viewsToday,
+    totalDownloads,
     totalLikes,
     totalComments,
     pendingReports,
@@ -1315,9 +1518,13 @@ function computeOverviewStats() {
 // ---------------- Auth Middleware ----------------
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  const session = getBearerSession(req);
+  const session = getSessionFromRequest(req, 'admin');
   if (!session || session.type !== 'admin') {
     res.status(401).json({ error: 'Admin authentication required.' });
+    return;
+  }
+  if (session.authSource === 'cookie' && !passesCsrfCheck(req)) {
+    res.status(403).json({ error: 'Cross-origin request rejected.' });
     return;
   }
   const admin = db.admins.find((a) => a.id === session.subjectId);
@@ -1331,8 +1538,11 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void {
 }
 
 function getOptionalUser(req: Request): StoredUser | null {
-  const session = getBearerSession(req);
+  const session = getSessionFromRequest(req, 'user');
   if (session && session.type === 'user') {
+    if (session.authSource === 'cookie' && !passesCsrfCheck(req)) {
+      return null;
+    }
     const found = db.users.find((u) => u.id === session.subjectId);
     if (found && !found.isBanned) return found;
   }
@@ -1349,8 +1559,39 @@ function getOptionalUser(req: Request): StoredUser | null {
 db = loadDb();
 
 const app = express();
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
+
+// Strict same-origin CORS & preflight handling for /api/* (never wildcard on auth)
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && isSameOriginHeader(req)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Guest-Id, X-Requested-With, Accept',
+    );
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '50mb' }));
+
+// Return clean JSON on malformed JSON request bodies
+app.use((err: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+  if (err && (err instanceof SyntaxError || err.status === 400)) {
+    res.status(400).json({ error: 'Invalid JSON request body.' });
+    return;
+  }
+  next(err);
+});
 
 // Security headers for uploaded files
 app.use(
@@ -1400,13 +1641,35 @@ app.get('/api/bootstrap', (req, res) => {
 // ---------------- Guest & User Accounts ----------------
 
 app.post('/api/auth/guest', async (req, res) => {
-  const requestedId = clampString(req.body?.guestId, 80);
+  // Reuse active persistent user/member session from cookie or Bearer header first (no duplicates!)
+  const existingSession = getSessionFromRequest(req, 'user');
+  if (existingSession) {
+    const existingUser = db.users.find((u) => u.id === existingSession.subjectId);
+    if (existingUser && !existingUser.isBanned) {
+      await withDbLock((database) => {
+        const target = database.users.find((u) => u.id === existingUser.id);
+        if (target) target.lastActiveAt = new Date().toISOString();
+      });
+      res.json({
+        user: sanitizeUser(existingUser),
+        token: null,
+        restored: true,
+      });
+      return;
+    }
+  }
+
+  const requestedId =
+    clampString(req.body?.guestId, 80) ||
+    (typeof req.headers['x-guest-id'] === 'string' ? req.headers['x-guest-id'].trim().slice(0, 80) : '');
+
   const result = await withDbLock((database) => {
     let guest = requestedId
       ? database.users.find((u) => u.id === requestedId && u.role === 'guest')
       : undefined;
 
     const now = new Date().toISOString();
+    let createdNew = false;
     if (!guest) {
       const short = crypto.randomBytes(3).toString('hex').toUpperCase();
       guest = {
@@ -1424,30 +1687,36 @@ app.post('/api/auth/guest', async (req, res) => {
         watchHistory: [],
       };
       database.users.push(guest);
+      createdNew = true;
     } else {
       guest.lastActiveAt = now;
     }
-    return guest;
+    return { guest, createdNew };
   });
 
-  const session = createSession({
-    subjectId: result.id,
+  const { token } = await createPersistentSession({
+    subjectId: result.guest.id,
     type: 'user',
     role: 'guest',
-    phoneOrContact: result.username,
+    phoneOrContact: result.guest.username,
   });
 
+  setSessionCookie(req, res, USER_COOKIE_NAME, token, USER_SESSION_TTL_MS / 1000);
+
   res.json({
-    user: sanitizeUser(result),
-    token: session.token,
+    user: sanitizeUser(result.guest),
+    token,
+    restored: !result.createdNew,
   });
 });
 
 app.post('/api/auth/register', async (req, res) => {
   const username = clampString(req.body?.username, 40);
-  const contact = clampString(req.body?.contact, 120).toLowerCase();
+  const rawContact = clampString(req.body?.contact, 120);
+  const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  const upgradeGuestId = clampString(req.body?.guestId, 80);
+  const upgradeGuestId =
+    clampString(req.body?.guestId, 80) || getSessionFromRequest(req, 'user')?.subjectId || '';
 
   if (username.length < 2) {
     res.status(400).json({ error: 'Username must be at least 2 characters.' });
@@ -1506,16 +1775,18 @@ app.post('/api/auth/register', async (req, res) => {
       return created;
     });
 
-    const session = createSession({
+    const { token } = await createPersistentSession({
       subjectId: user.id,
       type: 'user',
       role: 'member',
       phoneOrContact: user.contact,
     });
 
+    setSessionCookie(req, res, USER_COOKIE_NAME, token, USER_SESSION_TTL_MS / 1000);
+
     res.status(201).json({
       user: sanitizeUser(user),
-      token: session.token,
+      token,
     });
   } catch (err) {
     if (err instanceof Error && err.message === 'ACCOUNT_EXISTS') {
@@ -1527,14 +1798,24 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 app.post('/api/auth/login', async (req, res) => {
-  const contact = clampString(req.body?.contact, 120).toLowerCase();
+  const rawContact = clampString(req.body?.contact, 120);
+  const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!contact || !password) {
+    res.status(400).json({ error: 'Email/phone and password are required.' });
+    return;
+  }
 
   const user = db.users.find(
     (u) => u.role === 'member' && u.contact.toLowerCase() === contact,
   );
-  if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
-    res.status(401).json({ error: 'Invalid credentials.' });
+  if (!user) {
+    res.status(401).json({ error: 'Account not registered.' });
+    return;
+  }
+  if (!verifyPassword(password, user.passwordHash, user.passwordSalt)) {
+    res.status(401).json({ error: 'Incorrect password.' });
     return;
   }
   if (user.isBanned) {
@@ -1547,22 +1828,29 @@ app.post('/api/auth/login', async (req, res) => {
     if (target) target.lastActiveAt = new Date().toISOString();
   });
 
-  const session = createSession({
+  const { token } = await createPersistentSession({
     subjectId: user.id,
     type: 'user',
     role: 'member',
     phoneOrContact: user.contact,
   });
 
+  setSessionCookie(req, res, USER_COOKIE_NAME, token, USER_SESSION_TTL_MS / 1000);
+
   res.json({
     user: sanitizeUser(user),
-    token: session.token,
+    token,
   });
 });
 
-app.post('/api/auth/logout', (req, res) => {
-  const session = getBearerSession(req);
-  if (session) sessions.delete(session.token);
+app.post('/api/auth/logout', async (req, res) => {
+  const session = getSessionFromRequest(req, 'user');
+  if (session) {
+    await withDbLock((database) => {
+      database.sessions = database.sessions.filter((s) => s.tokenHash !== session.tokenHash);
+    });
+  }
+  clearSessionCookie(req, res, USER_COOKIE_NAME);
   res.json({ ok: true });
 });
 
@@ -2264,13 +2552,37 @@ app.post('/api/reports', async (req, res) => {
   res.status(201).json({ report });
 });
 
-// ---------------- Admin Auth & First-Run Setup ----------------
+// ---------------- Admin Auth & Exclusive Owner Registration ----------------
+
+function isSafeWebhookUrl(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '169.254.169.254' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 app.get('/api/admin/auth/status', (req, res) => {
-  const owner = db.admins.find((a) => a.phone === OWNER_ADMIN_PHONE);
+  const owner = db.admins.find((a) => normalizePhone(a.phone) === OWNER_ADMIN_PHONE);
   const hasEnvPasscode = ENV_ADMIN_PASSCODE.length > 0;
   const hasSavedHash = Boolean(owner?.passwordHash);
-  const session = getBearerSession(req);
+  const smsConfigured = SMS_WEBHOOK_URL.length > 0 && isSafeWebhookUrl(SMS_WEBHOOK_URL);
+  const setupCodeConfigured = ENV_ADMIN_SETUP_CODE.length > 0;
+  const session = getSessionFromRequest(req, 'admin');
   const activeAdmin =
     session && session.type === 'admin'
       ? db.admins.find((a) => a.id === session.subjectId)
@@ -2278,7 +2590,11 @@ app.get('/api/admin/auth/status', (req, res) => {
 
   res.json({
     setupRequired: !hasEnvPasscode && !hasSavedHash,
+    ownerRegistered: hasEnvPasscode || hasSavedHash,
     envPasscodeActive: hasEnvPasscode,
+    otpRequired: smsConfigured,
+    smsDeliveryConfigured: smsConfigured,
+    setupCodeRequired: setupCodeConfigured,
     authenticated: Boolean(activeAdmin),
     admin: activeAdmin
       ? {
@@ -2291,20 +2607,98 @@ app.get('/api/admin/auth/status', (req, res) => {
   });
 });
 
-app.post('/api/admin/auth/claim', async (req, res) => {
+// Optional real SMS OTP dispatch (never leaks OTP code in HTTP response)
+app.post('/api/admin/auth/request-otp', async (req, res) => {
+  const phone = normalizePhone(req.body?.phone);
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
+    return;
+  }
+  if (phone !== OWNER_ADMIN_PHONE) {
+    res.status(403).json({ error: 'Unauthorized phone number. Only the allowlisted owner number can register as administrator.' });
+    return;
+  }
   if (ENV_ADMIN_PASSCODE.length > 0) {
-    res.status(403).json({
-      error: 'Admin passcode is managed via server environment settings.',
+    res.status(403).json({ error: 'Administrator credentials are managed via server environment settings.' });
+    return;
+  }
+  const owner = db.admins.find((a) => normalizePhone(a.phone) === OWNER_ADMIN_PHONE);
+  if (owner?.passwordHash) {
+    res.status(409).json({ error: 'Owner administrator account is already registered.' });
+    return;
+  }
+  if (!SMS_WEBHOOK_URL || !isSafeWebhookUrl(SMS_WEBHOOK_URL)) {
+    res.status(503).json({
+      error: 'Real SMS OTP provider is not configured on this server yet. Set SMS_WEBHOOK_URL to enable SMS delivery.',
     });
     return;
   }
 
-  const phone = clampString(req.body?.phone, 32);
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const { hash, salt } = hashPassword(otpCode);
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+
+  try {
+    const webhookRes = await fetch(SMS_WEBHOOK_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SMS_WEBHOOK_TOKEN ? { Authorization: `Bearer ${SMS_WEBHOOK_TOKEN}` } : {}),
+      },
+      body: JSON.stringify({
+        to: OWNER_ADMIN_PHONE,
+        message: `POM POM GROUP owner verification code: ${otpCode}. Expires in 10 minutes.`,
+      }),
+    });
+    if (!webhookRes.ok) {
+      res.status(502).json({ error: 'Failed to deliver OTP via SMS provider.' });
+      return;
+    }
+  } catch {
+    res.status(502).json({ error: 'Unable to reach SMS verification provider.' });
+    return;
+  }
+
+  await withDbLock((database) => {
+    database.otpChallenges = database.otpChallenges.filter((c) => c.phone !== OWNER_ADMIN_PHONE);
+    database.otpChallenges.push({
+      phone: OWNER_ADMIN_PHONE,
+      codeHash: hash,
+      codeSalt: salt,
+      expiresAt,
+      attempts: 0,
+      createdAt: new Date().toISOString(),
+    });
+  });
+
+  res.json({
+    sent: true,
+    expiresInSeconds: 600,
+    message: 'Verification code dispatched to the allowlisted owner phone number.',
+  });
+});
+
+async function handleOwnerAdminRegistration(req: Request, res: Response): Promise<void> {
+  if (ENV_ADMIN_PASSCODE.length > 0) {
+    res.status(403).json({
+      error: 'Administrator credentials are managed via server environment settings.',
+    });
+    return;
+  }
+
+  const phone = normalizePhone(req.body?.phone);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const displayName = clampString(req.body?.displayName, 60) || 'Platform Owner';
+  const verificationCode = clampString(req.body?.verificationCode, 128);
 
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
+    return;
+  }
   if (phone !== OWNER_ADMIN_PHONE) {
-    res.status(403).json({ error: 'Phone number is not allowlisted as owner.' });
+    res.status(403).json({
+      error: 'Unauthorized phone number. Only the allowlisted owner phone number can register as administrator.',
+    });
     return;
   }
   if (password.length < 8) {
@@ -2312,38 +2706,61 @@ app.post('/api/admin/auth/claim', async (req, res) => {
     return;
   }
 
+  // Enforce optional server-side setup code if configured
+  if (ENV_ADMIN_SETUP_CODE.length > 0) {
+    if (!verificationCode || !constantTimeEquals(verificationCode, ENV_ADMIN_SETUP_CODE)) {
+      res.status(403).json({ error: 'Invalid owner verification code.' });
+      return;
+    }
+  }
+
+  const smsConfigured = SMS_WEBHOOK_URL.length > 0 && isSafeWebhookUrl(SMS_WEBHOOK_URL);
+
   try {
     const owner = await withDbLock((database) => {
-      const target = database.admins.find((a) => a.phone === OWNER_ADMIN_PHONE);
+      const target = database.admins.find((a) => normalizePhone(a.phone) === OWNER_ADMIN_PHONE);
       if (!target) throw new Error('OWNER_MISSING');
-      if (target.passwordHash) throw new Error('ALREADY_CLAIMED');
+      if (target.passwordHash) throw new Error('ALREADY_REGISTERED');
+
+      // Enforce real OTP verification whenever SMS webhook is configured
+      if (smsConfigured) {
+        const challenge = database.otpChallenges.find((c) => c.phone === OWNER_ADMIN_PHONE);
+        if (!challenge || Date.now() > challenge.expiresAt) {
+          throw new Error('OTP_MISSING');
+        }
+        if (challenge.attempts >= 5) {
+          throw new Error('OTP_LOCKED');
+        }
+        challenge.attempts += 1;
+        if (!verifyPassword(verificationCode, challenge.codeHash, challenge.codeSalt)) {
+          throw new Error('OTP_INVALID');
+        }
+        database.otpChallenges = database.otpChallenges.filter((c) => c.phone !== OWNER_ADMIN_PHONE);
+      }
 
       const { hash, salt } = hashPassword(password);
+      target.phone = OWNER_ADMIN_PHONE;
       target.passwordHash = hash;
       target.passwordSalt = salt;
       target.displayName = displayName;
-      target.lastLoginAt = new Date().toISOString();
+      target.isOwner = true;
 
       addActivityLog(
         database,
         { subjectId: target.id, role: 'owner', phoneOrContact: target.phone },
-        'OWNER_PASSWORD_CLAIMED',
+        'OWNER_ADMIN_REGISTERED',
         'admin',
         target.id,
-        'Owner admin password configured via first-run setup.',
+        'Owner administrator registered and locked exclusively to allowlisted phone.',
       );
       return target;
     });
 
-    const session = createSession({
-      subjectId: owner.id,
-      type: 'admin',
-      role: 'owner',
-      phoneOrContact: owner.phone,
-    });
-
+    // Redirect explicitly to Admin Login page after registration (do not auto-login)
     res.status(201).json({
-      token: session.token,
+      registered: true,
+      redirectTo: 'login',
+      message: 'Owner administrator account registered successfully. Please sign in to access the dashboard.',
       admin: {
         id: owner.id,
         phone: owner.phone,
@@ -2352,39 +2769,65 @@ app.post('/api/admin/auth/claim', async (req, res) => {
       },
     });
   } catch (err) {
-    if (err instanceof Error && err.message === 'ALREADY_CLAIMED') {
-      res.status(403).json({ error: 'Owner admin account has already been claimed.' });
-      return;
+    if (err instanceof Error) {
+      if (err.message === 'ALREADY_REGISTERED') {
+        res.status(409).json({
+          error: 'Owner administrator account is already registered. Duplicate registration is blocked.',
+        });
+        return;
+      }
+      if (err.message === 'OTP_MISSING') {
+        res.status(400).json({ error: 'Verification code expired or not requested.' });
+        return;
+      }
+      if (err.message === 'OTP_LOCKED') {
+        res.status(429).json({ error: 'Too many invalid verification attempts. Request a new code.' });
+        return;
+      }
+      if (err.message === 'OTP_INVALID') {
+        res.status(403).json({ error: 'Invalid verification code.' });
+        return;
+      }
     }
-    res.status(500).json({ error: 'Failed to claim owner admin account.' });
+    res.status(500).json({ error: 'Failed to register owner administrator account.' });
   }
-});
+}
+
+app.post('/api/admin/auth/register', handleOwnerAdminRegistration);
+app.post('/api/admin/auth/claim', handleOwnerAdminRegistration);
 
 app.post('/api/admin/auth/login', async (req, res) => {
-  const phone = clampString(req.body?.phone, 32);
+  const phone = normalizePhone(req.body?.phone);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (!phone || !password) {
-    res.status(400).json({ error: 'Phone number and password are required.' });
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
+    return;
+  }
+  if (!password) {
+    res.status(400).json({ error: 'Password is required.' });
     return;
   }
 
-  const admin = db.admins.find((a) => a.phone === phone);
+  const admin = db.admins.find((a) => normalizePhone(a.phone) === phone);
   if (!admin) {
-    res.status(401).json({ error: 'Invalid admin credentials.' });
+    res.status(401).json({ error: 'Account not registered.' });
+    return;
+  }
+
+  const hasEnvOverride = admin.isOwner && ENV_ADMIN_PASSCODE.length > 0;
+  if (!hasEnvOverride && (!admin.passwordHash || !admin.passwordSalt)) {
+    res.status(401).json({ error: 'Account not registered. Complete Owner Admin Registration first.' });
     return;
   }
 
   // Configured process.env.ADMIN_PASSCODE always overrides claimed fallback hash for owner
-  let valid = false;
-  if (admin.isOwner && ENV_ADMIN_PASSCODE.length > 0) {
-    valid = constantTimeEquals(password, ENV_ADMIN_PASSCODE);
-  } else if (admin.passwordHash && admin.passwordSalt) {
-    valid = verifyPassword(password, admin.passwordHash, admin.passwordSalt);
-  }
+  const valid = hasEnvOverride
+    ? constantTimeEquals(password, ENV_ADMIN_PASSCODE)
+    : verifyPassword(password, admin.passwordHash, admin.passwordSalt);
 
   if (!valid) {
-    res.status(401).json({ error: 'Invalid admin credentials.' });
+    res.status(401).json({ error: 'Incorrect password.' });
     return;
   }
 
@@ -2403,15 +2846,17 @@ app.post('/api/admin/auth/login', async (req, res) => {
     }
   });
 
-  const session = createSession({
+  const { token } = await createPersistentSession({
     subjectId: admin.id,
     type: 'admin',
     role: admin.isOwner ? 'owner' : 'admin',
     phoneOrContact: admin.phone,
   });
 
+  setSessionCookie(req, res, ADMIN_COOKIE_NAME, token, ADMIN_SESSION_TTL_MS / 1000);
+
   res.json({
-    token: session.token,
+    token,
     admin: {
       id: admin.id,
       phone: admin.phone,
@@ -2419,6 +2864,31 @@ app.post('/api/admin/auth/login', async (req, res) => {
       isOwner: admin.isOwner,
     },
   });
+});
+
+app.post('/api/admin/auth/logout', async (req, res) => {
+  const session = getSessionFromRequest(req, 'admin');
+  if (session) {
+    await withDbLock((database) => {
+      database.sessions = database.sessions.filter((s) => s.tokenHash !== session.tokenHash);
+    });
+  }
+  clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+  res.json({ ok: true });
+});
+
+// Explicit JSON 405 Method Not Allowed on wrong HTTP verbs for auth routes
+app.all('/api/admin/auth/login', (_req, res) => {
+  res.setHeader('Allow', 'POST, OPTIONS');
+  res.status(405).json({ error: 'Method not allowed. Use POST for admin login.' });
+});
+app.all(['/api/admin/auth/register', '/api/admin/auth/claim', '/api/admin/auth/request-otp', '/api/admin/auth/logout'], (_req, res) => {
+  res.setHeader('Allow', 'POST, OPTIONS');
+  res.status(405).json({ error: 'Method not allowed. Use POST for this authentication endpoint.' });
+});
+app.all(['/api/auth/guest', '/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => {
+  res.setHeader('Allow', 'POST, OPTIONS');
+  res.status(405).json({ error: 'Method not allowed. Use POST for this authentication endpoint.' });
 });
 
 // ---------------- Protected Admin Dashboard Routes ----------------
@@ -2944,12 +3414,12 @@ app.post('/api/admin/admins', requireAdmin, async (req, res) => {
     return;
   }
 
-  const phone = clampString(req.body?.phone, 32);
+  const phone = normalizePhone(req.body?.phone);
   const displayName = clampString(req.body?.displayName, 60);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (phone.length < 6) {
-    res.status(400).json({ error: 'Please provide a valid phone identifier.' });
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
     return;
   }
   if (!displayName) {
@@ -2963,7 +3433,7 @@ app.post('/api/admin/admins', requireAdmin, async (req, res) => {
 
   try {
     const created = await withDbLock((database) => {
-      if (database.admins.some((a) => a.phone === phone)) {
+      if (database.admins.some((a) => normalizePhone(a.phone) === phone)) {
         throw new Error('EXISTS');
       }
       const { hash, salt } = hashPassword(password);

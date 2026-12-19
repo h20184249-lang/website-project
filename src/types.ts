@@ -271,13 +271,16 @@ export interface AdminUserSummary {
 }
 
 export interface AdminOverviewStats {
+  totalUsers: number;
   totalRegisteredUsers: number;
+  totalGuestUsers: number;
   activeGuestUsers: number;
   totalVideos: number;
   publishedVideos: number;
   premiumVideos: number;
   totalViews: number;
   viewsToday: number;
+  totalDownloads: number;
   totalLikes: number;
   totalComments: number;
   pendingReports: number;

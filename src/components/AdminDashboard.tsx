@@ -52,7 +52,7 @@ import type {
   VideoItem,
   WebsiteSettings,
 } from '../types';
-import { apiRequest, getAdminToken, setAdminToken } from '../lib/api';
+import { apiRequest, setAdminToken } from '../lib/api';
 import { formatCount, formatRelativeDate } from '../lib/format';
 import { AdSlot } from './AdSlot';
 import { BrandMark } from './BrandMark';
@@ -66,7 +66,11 @@ interface AdminDashboardProps {
 
 interface AdminAuthState {
   setupRequired: boolean;
+  ownerRegistered: boolean;
   envPasscodeActive: boolean;
+  otpRequired: boolean;
+  smsDeliveryConfigured: boolean;
+  setupCodeRequired: boolean;
   authenticated: boolean;
   admin: { id: string; phone: string; displayName: string; isOwner: boolean } | null;
 }
@@ -107,11 +111,17 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Login / First-run setup form
+  // Login / Exclusive Owner Registration form
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [phoneInput, setPhoneInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [displayNameInput, setDisplayNameInput] = useState('Platform Owner');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [otpSentMessage, setOtpSentMessage] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
+  const [statusError, setStatusError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
   // Loaded data
@@ -158,18 +168,32 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   const [dateRangeDays, setDateRangeDays] = useState<3 | 7>(7);
 
   async function refreshAuthStatus() {
+    setStatusError('');
     try {
       const status = await apiRequest<AdminAuthState>('/api/admin/auth/status', {
         useAdminAuth: true,
       });
       setAuthStatus(status);
-      if (status.authenticated && getAdminToken()) {
-        loadOverview();
+      if (status.authenticated) {
+        await loadOverview();
+      } else if (status.setupRequired) {
+        setAuthMode('register');
+      } else {
+        setAuthMode('login');
       }
-    } catch {
+    } catch (err) {
+      setStatusError(
+        err instanceof Error
+          ? err.message
+          : 'Server unavailable. Unable to check administrator authentication status.',
+      );
       setAuthStatus({
         setupRequired: false,
+        ownerRegistered: false,
         envPasscodeActive: false,
+        otpRequired: false,
+        smsDeliveryConfigured: false,
+        setupCodeRequired: false,
         authenticated: false,
         admin: null,
       });
@@ -199,34 +223,58 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
     refreshAuthStatus();
   }, []);
 
-  async function handleClaimOwner(e: FormEvent) {
+  async function handleRequestOtp() {
+    setAuthError('');
+    setOtpSentMessage('');
+    setOtpSending(true);
+    try {
+      const res = await apiRequest<{ sent: boolean; message: string }>('/api/admin/auth/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phone: phoneInput.trim() }),
+      });
+      setOtpSentMessage(res.message);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send verification code.');
+    } finally {
+      setOtpSending(false);
+    }
+  }
+
+  async function handleRegisterOwner(e: FormEvent) {
     e.preventDefault();
     setAuthError('');
+    setAuthSuccess('');
     setAuthLoading(true);
     try {
       const res = await apiRequest<{
-        token: string;
+        registered: boolean;
+        redirectTo: 'login';
+        message: string;
         admin: { id: string; phone: string; displayName: string; isOwner: boolean };
-      }>('/api/admin/auth/claim', {
+      }>('/api/admin/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           phone: phoneInput.trim(),
           password: passwordInput,
           displayName: displayNameInput.trim() || 'Platform Owner',
+          verificationCode: verificationCode.trim() || undefined,
         }),
       });
-      setAdminToken(res.token);
       setPasswordInput('');
-      setAuthStatus({
-        setupRequired: false,
-        envPasscodeActive: false,
-        authenticated: true,
-        admin: res.admin,
-      });
-      onToast('Owner admin password saved and locked.');
-      await loadOverview();
+      setVerificationCode('');
+      setOtpSentMessage('');
+      setPhoneInput(res.admin.phone);
+      setAuthStatus((prev) =>
+        prev
+          ? { ...prev, setupRequired: false, ownerRegistered: true, authenticated: false, admin: null }
+          : null,
+      );
+      // Explicitly redirect to Admin Login page after registration
+      setAuthMode('login');
+      setAuthSuccess(res.message || 'Owner administrator registered. Please sign in.');
+      onToast('Owner admin registered. Please sign in to continue.');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Setup failed.');
+      setAuthError(err instanceof Error ? err.message : 'Registration failed.');
     } finally {
       setAuthLoading(false);
     }
@@ -235,6 +283,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   async function handleAdminLogin(e: FormEvent) {
     e.preventDefault();
     setAuthError('');
+    setAuthSuccess('');
     setAuthLoading(true);
     try {
       const res = await apiRequest<{
@@ -249,15 +298,20 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
       });
       setAdminToken(res.token);
       setPasswordInput('');
-      setAuthStatus({
+      setAuthStatus((prev) => ({
         setupRequired: false,
-        envPasscodeActive: authStatus?.envPasscodeActive || false,
+        ownerRegistered: true,
+        envPasscodeActive: prev?.envPasscodeActive || false,
+        otpRequired: prev?.otpRequired || false,
+        smsDeliveryConfigured: prev?.smsDeliveryConfigured || false,
+        setupCodeRequired: prev?.setupCodeRequired || false,
         authenticated: true,
         admin: res.admin,
-      });
+      }));
       await loadOverview();
+      onToast('Signed in to Admin Dashboard.');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Login failed.');
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setAuthLoading(false);
     }
@@ -265,12 +319,14 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
 
   async function handleLogout() {
     try {
-      await apiRequest('/api/auth/logout', { method: 'POST', useAdminAuth: true });
+      await apiRequest('/api/admin/auth/logout', { method: 'POST', useAdminAuth: true });
     } catch {
       // Ignore network errors
     }
     setAdminToken(null);
     setData(null);
+    setAuthMode('login');
+    setAuthSuccess('');
     setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : null));
     onToast('Signed out of admin panel.');
   }
@@ -460,7 +516,8 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   }
 
   if (!authStatus.authenticated) {
-    const isSetup = authStatus.setupRequired;
+    const isRegister = authMode === 'register';
+    const registrationLocked = !authStatus.setupRequired || authStatus.ownerRegistered;
     return (
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl bg-[#0e0e11] border border-white/10 p-6 sm:p-8">
@@ -468,72 +525,177 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
             <BrandMark />
           </div>
 
-          <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 mb-2">
+          <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 mb-3">
             <Lock className="w-4 h-4 text-[#ed003b]" />
-            <span>{isSetup ? 'First-Run Owner Setup' : 'Restricted Admin Access'}</span>
+            <span>{isRegister ? 'Exclusive Owner Registration' : 'Restricted Admin Access'}</span>
           </div>
 
+          {/* Separate Admin Login & Owner Registration Tabs */}
+          <div className="flex gap-1 p-1 rounded-xl bg-[#15151a] border border-white/[0.06] mb-5">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setAuthError('');
+              }}
+              className={`flex-1 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                !isRegister ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              Admin Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setAuthError('');
+                setAuthSuccess('');
+              }}
+              className={`flex-1 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                isRegister ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              Owner Register
+            </button>
+          </div>
+
+          {statusError && (
+            <div className="mb-4 rounded-xl bg-[#ed003b]/10 border border-[#ed003b]/40 p-3 text-xs text-[#ff6b93] space-y-2">
+              <p>{statusError}</p>
+              <button
+                type="button"
+                onClick={refreshAuthStatus}
+                className="underline font-semibold text-white cursor-pointer"
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+
           <h1 className="text-xl font-bold text-white text-center mb-2">
-            {isSetup ? 'Claim Owner Admin Password' : 'Administrator Sign In'}
+            {isRegister ? 'Register Owner Administrator' : 'Administrator Sign In'}
           </h1>
 
-          <p className="text-xs text-neutral-400 text-center leading-relaxed mb-6">
-            {isSetup
-              ? 'No ADMIN_PASSCODE secret is set yet. Enter the allowlisted owner phone number (01727936180) and choose a strong password (min 8 chars). Once claimed, this setup form locks permanently.'
-              : 'Sign in with your allowlisted administrator phone number and password.'}
+          <p className="text-xs text-neutral-400 text-center leading-relaxed mb-5">
+            {isRegister
+              ? authStatus.envPasscodeActive
+                ? 'Administrator credentials are managed via server environment settings.'
+                : registrationLocked
+                  ? 'Owner administrator account is already registered. Duplicate registration is permanently blocked.'
+                  : 'Only the allowlisted owner phone number (01727936180) may register as platform owner. Choose a strong password (min 8 chars). After registering, you will be redirected to Admin Login.'
+              : 'Sign in with your authorized administrator phone number and password.'}
           </p>
 
-          <form onSubmit={isSetup ? handleClaimOwner : handleAdminLogin} className="space-y-4">
-            {isSetup && (
+          {authSuccess && (
+            <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-3 text-xs text-emerald-300">
+              {authSuccess}
+            </div>
+          )}
+
+          {isRegister && registrationLocked ? (
+            <button
+              type="button"
+              onClick={() => setAuthMode('login')}
+              className="w-full h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] text-white font-semibold text-sm cursor-pointer"
+            >
+              Go to Admin Login
+            </button>
+          ) : (
+            <form onSubmit={isRegister ? handleRegisterOwner : handleAdminLogin} className="space-y-4">
+              {isRegister && (
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1.5">Display Name</label>
+                  <input
+                    type="text"
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    required
+                    className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1.5">Display Name</label>
+                <label className="block text-xs font-medium text-neutral-300 mb-1.5">Admin Phone Number</label>
                 <input
-                  type="text"
-                  value={displayNameInput}
-                  onChange={(e) => setDisplayNameInput(e.target.value)}
+                  type="tel"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                   required
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white"
+                  placeholder={isRegister ? '01727936180' : 'Authorized phone number'}
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
                 />
               </div>
-            )}
 
-            <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">Admin Phone Number</label>
-              <input
-                type="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                required
-                placeholder="Allowlisted phone identifier"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
-              />
-            </div>
+              {isRegister && (authStatus.smsDeliveryConfigured || authStatus.setupCodeRequired) && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-neutral-300">
+                    {authStatus.smsDeliveryConfigured ? 'SMS OTP Verification Code' : 'Owner Verification Code'}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value)}
+                      required
+                      placeholder="Enter verification code"
+                      className="flex-1 h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
+                    />
+                    {authStatus.smsDeliveryConfigured && (
+                      <button
+                        type="button"
+                        onClick={handleRequestOtp}
+                        disabled={otpSending}
+                        className="px-3.5 h-11 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        {otpSending ? 'Sending...' : 'Send OTP'}
+                      </button>
+                    )}
+                  </div>
+                  {otpSentMessage && <p className="text-[11px] text-emerald-300">{otpSentMessage}</p>}
+                </div>
+              )}
 
-            <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                {isSetup ? 'Create Strong Password (min 8 chars)' : 'Admin Password'}
-              </label>
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                required
-                minLength={isSetup ? 8 : 1}
-                placeholder="Enter secure password"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
-              />
-            </div>
+              {isRegister && !authStatus.smsDeliveryConfigured && !authStatus.setupCodeRequired && (
+                <p className="text-[11px] text-neutral-500 rounded-lg bg-[#14141a] border border-white/[0.06] px-3 py-2">
+                  SMS OTP delivery is not configured yet on this server. First-run registration is locked exclusively to the allowlisted owner number on the backend and permanently locks after setup.
+                </p>
+              )}
 
-            {authError && <p className="text-xs text-[#ff4d7d]">{authError}</p>}
+              <div>
+                <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                  {isRegister ? 'Create Strong Password (min 8 chars)' : 'Admin Password'}
+                </label>
+                <input
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  required
+                  minLength={isRegister ? 8 : 1}
+                  placeholder="Enter secure password"
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
+                />
+              </div>
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
-            >
-              {authLoading ? 'Verifying...' : isSetup ? 'Set Owner Password & Enter' : 'Sign In to Dashboard'}
-            </button>
-          </form>
+              {authError && (
+                <div className="rounded-xl bg-[#ed003b]/10 border border-[#ed003b]/35 px-3 py-2 text-xs text-[#ff6b93]">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
+              >
+                {authLoading
+                  ? 'Verifying...'
+                  : isRegister
+                    ? 'Register Owner Account'
+                    : 'Sign In to Dashboard'}
+              </button>
+            </form>
+          )}
 
           <button
             type="button"
@@ -711,17 +873,19 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                       {[
+                        { label: 'Total Users', value: data.stats.totalUsers },
+                        { label: 'Guest Users', value: data.stats.totalGuestUsers },
                         { label: 'Registered Users', value: data.stats.totalRegisteredUsers },
-                        { label: 'Active Guests', value: data.stats.activeGuestUsers },
                         { label: 'Total Videos', value: data.stats.totalVideos },
                         { label: 'Published Videos', value: data.stats.publishedVideos },
-                        { label: 'Premium Videos', value: data.stats.premiumVideos },
                         { label: 'Total Views', value: data.stats.totalViews },
-                        { label: 'Views Today', value: data.stats.viewsToday },
+                        { label: 'Total Downloads', value: data.stats.totalDownloads },
                         { label: 'Total Likes', value: data.stats.totalLikes },
                         { label: 'Total Comments', value: data.stats.totalComments },
+                        { label: 'Views Today', value: data.stats.viewsToday },
+                        { label: 'Premium Videos', value: data.stats.premiumVideos },
                         { label: 'Pending Reports', value: data.stats.pendingReports },
                       ].map((kpi) => (
                         <div

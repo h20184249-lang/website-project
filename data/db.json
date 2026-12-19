@@ -1,0 +1,1072 @@
+{
+  "users": [
+    {
+      "id": "guest-c7f3f130-c17",
+      "username": "Guest_6989C5",
+      "contact": "",
+      "role": "guest",
+      "membership": "free",
+      "avatarUrl": "",
+      "passwordHash": "",
+      "passwordSalt": "",
+      "createdAt": "2026-12-19T12:53:59.963Z",
+      "lastActiveAt": "2026-12-19T12:53:59.963Z",
+      "isBanned": false,
+      "watchHistory": []
+    },
+    {
+      "id": "guest-cbd94aac-9de",
+      "username": "Guest_5AF414",
+      "contact": "",
+      "role": "guest",
+      "membership": "free",
+      "avatarUrl": "",
+      "passwordHash": "",
+      "passwordSalt": "",
+      "createdAt": "2026-12-19T13:05:22.363Z",
+      "lastActiveAt": "2026-12-19T13:05:22.363Z",
+      "isBanned": false,
+      "watchHistory": []
+    }
+  ],
+  "admins": [
+    {
+      "id": "admin-owner",
+      "phone": "01727936180",
+      "displayName": "Platform Owner",
+      "isOwner": true,
+      "passwordHash": "",
+      "passwordSalt": "",
+      "createdAt": "2026-12-19T12:51:36.683Z",
+      "lastLoginAt": null
+    }
+  ],
+  "videos": [
+    {
+      "id": "vid-crimson-stage",
+      "title": "Crimson Soundstage: Director Opening Reel",
+      "description": "An atmospheric widescreen showcase filmed inside our flagship obsidian stage with volumetric crimson lighting and spatial studio audio.",
+      "categoryId": "cat-originals",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/hero_crimson_studio_1797665936190.jpg",
+      "duration": "08:42",
+      "durationSeconds": 522,
+      "isHD": true,
+      "isPremium": false,
+      "accessRule": "free",
+      "preRollAdEnabled": false,
+      "isPublished": true,
+      "isFeatured": true,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-18T12:51:36.683Z",
+      "viewsCount": 1,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "1080p HD",
+        "720p",
+        "480p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-crimson-stage-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/hero_crimson_studio_1797665936190.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-crimson-stage-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-crimson-stage-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/hero_crimson_studio_1797665936190.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-crimson-stage-p2-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-crimson-stage-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/hero_crimson_studio_1797665936190.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "admin_approved",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-crimson-stage-p3-step-1",
+              "stepNumber": 1,
+              "label": "Submit Access Request",
+              "description": "Request manual approval from the moderation team.",
+              "kind": "admin_approval"
+            },
+            {
+              "id": "vid-crimson-stage-p3-step-2",
+              "stepNumber": 2,
+              "label": "Owner Review",
+              "description": "An administrator approves your request in the dashboard.",
+              "kind": "admin_approval"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-crimson-stage-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/hero_crimson_studio_1797665936190.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-crimson-stage-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    },
+    {
+      "id": "vid-velvet-lounge",
+      "title": "Private Screening Lounge — After Hours",
+      "description": "A slow-panning architectural study of our velvet screening suite lit with warm brass chandeliers and deep red stage accents.",
+      "categoryId": "cat-vip",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/thumb_velvet_stage_1797665937076.jpg",
+      "duration": "12:15",
+      "durationSeconds": 735,
+      "isHD": true,
+      "isPremium": true,
+      "accessRule": "premium",
+      "preRollAdEnabled": false,
+      "isPublished": true,
+      "isFeatured": true,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-17T12:51:36.683Z",
+      "viewsCount": 0,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "4K",
+        "1080p HD",
+        "720p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-velvet-lounge-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/thumb_velvet_stage_1797665937076.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-velvet-lounge-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-velvet-lounge-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/thumb_velvet_stage_1797665937076.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-velvet-lounge-p2-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-velvet-lounge-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/thumb_velvet_stage_1797665937076.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-velvet-lounge-p3-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-velvet-lounge-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/thumb_velvet_stage_1797665937076.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-velvet-lounge-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    },
+    {
+      "id": "vid-penthouse-rain",
+      "title": "Noir Horizon: Midnight Penthouse Study",
+      "description": "Rain-streaked skyline silhouettes and anamorphic bokeh captured from forty floors above the city lights after midnight.",
+      "categoryId": "cat-cinema",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/thumb_noir_city_1797665937483.jpg",
+      "duration": "06:28",
+      "durationSeconds": 388,
+      "isHD": true,
+      "isPremium": false,
+      "accessRule": "free",
+      "preRollAdEnabled": true,
+      "isPublished": true,
+      "isFeatured": true,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-16T12:51:36.683Z",
+      "viewsCount": 0,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "1080p HD",
+        "720p",
+        "480p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-penthouse-rain-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/thumb_noir_city_1797665937483.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-penthouse-rain-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-penthouse-rain-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/thumb_noir_city_1797665937483.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-penthouse-rain-p2-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-penthouse-rain-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/thumb_noir_city_1797665937483.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "admin_approved",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-penthouse-rain-p3-step-1",
+              "stepNumber": 1,
+              "label": "Submit Access Request",
+              "description": "Request manual approval from the moderation team.",
+              "kind": "admin_approval"
+            },
+            {
+              "id": "vid-penthouse-rain-p3-step-2",
+              "stepNumber": 2,
+              "label": "Owner Review",
+              "description": "An administrator approves your request in the dashboard.",
+              "kind": "admin_approval"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-penthouse-rain-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/thumb_noir_city_1797665937483.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-penthouse-rain-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    },
+    {
+      "id": "vid-grading-suite",
+      "title": "Inside the Color Suite: Obsidian & Gold",
+      "description": "A behind-the-scenes tour of the matte-black mastering desk where every POM POM GROUP release receives its signature contrast curve.",
+      "categoryId": "cat-backstage",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/thumb_golden_sound_1797665936148.jpg",
+      "duration": "09:54",
+      "durationSeconds": 594,
+      "isHD": true,
+      "isPremium": false,
+      "accessRule": "free",
+      "preRollAdEnabled": false,
+      "isPublished": true,
+      "isFeatured": false,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-15T12:51:36.683Z",
+      "viewsCount": 0,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "1080p HD",
+        "720p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-grading-suite-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/thumb_golden_sound_1797665936148.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-grading-suite-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-grading-suite-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/thumb_golden_sound_1797665936148.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-grading-suite-p2-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-grading-suite-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/thumb_golden_sound_1797665936148.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "admin_approved",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-grading-suite-p3-step-1",
+              "stepNumber": 1,
+              "label": "Submit Access Request",
+              "description": "Request manual approval from the moderation team.",
+              "kind": "admin_approval"
+            },
+            {
+              "id": "vid-grading-suite-p3-step-2",
+              "stepNumber": 2,
+              "label": "Owner Review",
+              "description": "An administrator approves your request in the dashboard.",
+              "kind": "admin_approval"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-grading-suite-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/thumb_golden_sound_1797665936148.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-grading-suite-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    },
+    {
+      "id": "vid-silk-motion",
+      "title": "Silk in Chiaroscuro — High-Speed Essay",
+      "description": "Suspended crimson satin and midnight silk sculpted with single-source rim light and captured at 120 frames per second.",
+      "categoryId": "cat-editorial",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg",
+      "duration": "05:18",
+      "durationSeconds": 318,
+      "isHD": true,
+      "isPremium": true,
+      "accessRule": "membership",
+      "preRollAdEnabled": false,
+      "isPublished": true,
+      "isFeatured": false,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-14T12:51:36.683Z",
+      "viewsCount": 0,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "1080p HD",
+        "720p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-silk-motion-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-silk-motion-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-silk-motion-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "admin_approved",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-silk-motion-p2-step-1",
+              "stepNumber": 1,
+              "label": "Submit Access Request",
+              "description": "Request manual approval from the moderation team.",
+              "kind": "admin_approval"
+            },
+            {
+              "id": "vid-silk-motion-p2-step-2",
+              "stepNumber": 2,
+              "label": "Owner Review",
+              "description": "An administrator approves your request in the dashboard.",
+              "kind": "admin_approval"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-silk-motion-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "admin_approved",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-silk-motion-p3-step-1",
+              "stepNumber": 1,
+              "label": "Submit Access Request",
+              "description": "Request manual approval from the moderation team.",
+              "kind": "admin_approval"
+            },
+            {
+              "id": "vid-silk-motion-p3-step-2",
+              "stepNumber": 2,
+              "label": "Owner Review",
+              "description": "An administrator approves your request in the dashboard.",
+              "kind": "admin_approval"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-silk-motion-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-silk-motion-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    },
+    {
+      "id": "vid-prism-corridor",
+      "title": "Corridor of Light: Architectural Finale",
+      "description": "Geometric crimson and rose light bars mirrored across dark stone create an uninterrupted visual journey through the gallery wing.",
+      "categoryId": "cat-originals",
+      "videoUrl": "",
+      "thumbnailUrl": "/src/assets/images/thumb_prism_lights_1797665938344.jpg",
+      "duration": "07:04",
+      "durationSeconds": 424,
+      "isHD": true,
+      "isPremium": false,
+      "accessRule": "free",
+      "preRollAdEnabled": false,
+      "isPublished": true,
+      "isFeatured": false,
+      "ownerConsentVerified": true,
+      "uploadDate": "2026-12-13T12:51:36.683Z",
+      "viewsCount": 0,
+      "downloadsCount": 0,
+      "likesCount": 0,
+      "commentsCount": 0,
+      "qualityOptions": [
+        "1080p HD",
+        "720p",
+        "480p"
+      ],
+      "uploadedBy": "POM POM Studio",
+      "parts": [
+        {
+          "id": "vid-prism-corridor-p1",
+          "partNumber": 1,
+          "title": "Part 1 — Full Opening",
+          "thumbnailUrl": "/src/assets/images/thumb_prism_lights_1797665938344.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "free",
+          "accessDurationHours": 0,
+          "requiredSteps": [
+            {
+              "id": "vid-prism-corridor-p1-step-1",
+              "stepNumber": 1,
+              "label": "Confirm Access",
+              "description": "Verify your session to unlock this free part.",
+              "kind": "confirm_free"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-prism-corridor-p2",
+          "partNumber": 2,
+          "title": "Part 2 — Extended Cut",
+          "thumbnailUrl": "/src/assets/images/thumb_prism_lights_1797665938344.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "verified_reward",
+          "accessDurationHours": 24,
+          "requiredSteps": [
+            {
+              "id": "vid-prism-corridor-p2-step-1",
+              "stepNumber": 1,
+              "label": "Session Verification",
+              "description": "Prepare your verified session record for this part.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p2-step-2",
+              "stepNumber": 2,
+              "label": "Partner Completion Signal",
+              "description": "Requires a signed server-to-server callback from an approved reward provider.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p2-step-3",
+              "stepNumber": 3,
+              "label": "Duplicate Claim Check",
+              "description": "Server ensures the provider transaction ID has not been reused.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p2-step-4",
+              "stepNumber": 4,
+              "label": "Grant Timed Access",
+              "description": "Unlocks this part with server-enforced expiration time.",
+              "kind": "provider_callback"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-prism-corridor-p3",
+          "partNumber": 3,
+          "title": "Part 3 — Director Vault",
+          "thumbnailUrl": "/src/assets/images/thumb_prism_lights_1797665938344.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "verified_reward",
+          "accessDurationHours": 48,
+          "requiredSteps": [
+            {
+              "id": "vid-prism-corridor-p3-step-1",
+              "stepNumber": 1,
+              "label": "Session Verification",
+              "description": "Prepare your verified session record for this part.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p3-step-2",
+              "stepNumber": 2,
+              "label": "Partner Completion Signal",
+              "description": "Requires a signed server-to-server callback from an approved reward provider.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p3-step-3",
+              "stepNumber": 3,
+              "label": "Duplicate Claim Check",
+              "description": "Server ensures the provider transaction ID has not been reused.",
+              "kind": "provider_callback"
+            },
+            {
+              "id": "vid-prism-corridor-p3-step-4",
+              "stepNumber": 4,
+              "label": "Grant Timed Access",
+              "description": "Unlocks this part with server-enforced expiration time.",
+              "kind": "provider_callback"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        },
+        {
+          "id": "vid-prism-corridor-p4",
+          "partNumber": 4,
+          "title": "Part 4 — Collector Finale",
+          "thumbnailUrl": "/src/assets/images/thumb_prism_lights_1797665938344.jpg",
+          "videoUrl": "",
+          "downloadUrl": "",
+          "quality": "HD",
+          "enabled": true,
+          "isPublished": true,
+          "accessMethod": "premium",
+          "accessDurationHours": 72,
+          "requiredSteps": [
+            {
+              "id": "vid-prism-corridor-p4-step-1",
+              "stepNumber": 1,
+              "label": "VIP Membership Check",
+              "description": "Server verifies your account holds an active VIP membership.",
+              "kind": "membership"
+            }
+          ],
+          "downloadsCount": 0,
+          "unlocksCount": 0,
+          "attemptsCount": 0
+        }
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-originals",
+      "name": "Originals",
+      "slug": "originals",
+      "description": "Flagship in-house studio productions crafted in high definition.",
+      "sortOrder": 1
+    },
+    {
+      "id": "cat-cinema",
+      "name": "Late Night Cinema",
+      "slug": "late-night-cinema",
+      "description": "Atmospheric noir visuals and widescreen soundstage sessions.",
+      "sortOrder": 2
+    },
+    {
+      "id": "cat-backstage",
+      "name": "Backstage & Studio",
+      "slug": "backstage-studio",
+      "description": "Color grading rooms, sound design breakdowns, and production reels.",
+      "sortOrder": 3
+    },
+    {
+      "id": "cat-editorial",
+      "name": "Editorial & Fashion",
+      "slug": "editorial-fashion",
+      "description": "High-contrast luxury visual essays and lighting showcases.",
+      "sortOrder": 4
+    },
+    {
+      "id": "cat-vip",
+      "name": "VIP Vault",
+      "slug": "vip-vault",
+      "description": "Premium member-exclusive releases and director cuts.",
+      "sortOrder": 5
+    }
+  ],
+  "likes": [],
+  "favorites": [],
+  "comments": [],
+  "commentLikes": [],
+  "views": [
+    {
+      "id": "vw-830af947-3",
+      "videoId": "vid-crimson-stage",
+      "viewerKey": "ip:127.0.0.1",
+      "dayBucket": "2026-12-19",
+      "createdAt": "2026-12-19T12:54:32.713Z"
+    }
+  ],
+  "partAccessRecords": [],
+  "rewardClaims": [],
+  "downloads": [],
+  "advertisements": [
+    {
+      "id": "ad-home-banner",
+      "placement": "homepage_banner",
+      "label": "Homepage Top Banner",
+      "format": "banner",
+      "code": "",
+      "smartlinkUrl": "",
+      "enabled": false,
+      "position": 1,
+      "showDesktop": true,
+      "showMobile": true,
+      "updatedAt": "2026-12-19T12:51:36.683Z"
+    },
+    {
+      "id": "ad-between-sections",
+      "placement": "between_sections",
+      "label": "Between Video Sections",
+      "format": "native_banner",
+      "code": "",
+      "smartlinkUrl": "",
+      "enabled": false,
+      "position": 2,
+      "showDesktop": true,
+      "showMobile": true,
+      "updatedAt": "2026-12-19T12:51:36.683Z"
+    },
+    {
+      "id": "ad-video-detail",
+      "placement": "video_detail",
+      "label": "Video Detail Page",
+      "format": "banner",
+      "code": "",
+      "smartlinkUrl": "",
+      "enabled": false,
+      "position": 3,
+      "showDesktop": true,
+      "showMobile": true,
+      "updatedAt": "2026-12-19T12:51:36.683Z"
+    },
+    {
+      "id": "ad-sidebar",
+      "placement": "sidebar",
+      "label": "Sidebar Placement",
+      "format": "social_bar",
+      "code": "",
+      "smartlinkUrl": "",
+      "enabled": false,
+      "position": 4,
+      "showDesktop": true,
+      "showMobile": false,
+      "updatedAt": "2026-12-19T12:51:36.683Z"
+    },
+    {
+      "id": "ad-footer",
+      "placement": "footer",
+      "label": "Footer Smartlink & Banner",
+      "format": "smartlink",
+      "code": "",
+      "smartlinkUrl": "",
+      "enabled": false,
+      "position": 5,
+      "showDesktop": true,
+      "showMobile": true,
+      "updatedAt": "2026-12-19T12:51:36.683Z"
+    }
+  ],
+  "reports": [],
+  "settings": {
+    "siteName": "POM POM GROUP",
+    "tagline": "Curated widescreen 18+ streaming cinema.",
+    "announcement": "Only verified, authorized, and legally compliant content is permitted on POM POM GROUP.",
+    "ageGateEnabled": true,
+    "ageGateNotice": "This website is intended for adults aged 18 and older (or the age of majority in your jurisdiction). Self-confirmation is an entry notice only and does not replace age verification required under applicable local law.",
+    "defaultAccessMode": "free",
+    "copyrightEmail": "legal@pompomgroup.example",
+    "contactEmail": "support@pompomgroup.example",
+    "aboutUs": "POM POM GROUP is a dark-luxury, mobile-first streaming platform engineered for authorized creators, studios, and verified 18+ catalogs. We prioritize fast playback, strict consent verification, transparent moderation, and clean viewer controls.",
+    "privacyPolicy": "We store only the data required to maintain your session, viewing history, saved favorites, comments, and moderation reports. Guest browsing requires no account registration. You may request deletion of account data or submit privacy inquiries at any time through the Contact page. Third-party ad placements, when configured by an administrator, run inside isolated sandboxed frames to protect your session.",
+    "termsOfService": "Only verified, authorized, and legally compliant content may be uploaded or linked. Illegal, non-consensual, exploitative, or underage material is strictly prohibited and subject to immediate removal and reporting. Copyright owners may submit takedown complaints using the Report dialog on any video page. Adsterra or third-party placements are never used for incentivized viewing or forced click rewards.",
+    "promoBanner": {
+      "enabled": true,
+      "title": "Elevate Your Screening Experience",
+      "subtitle": "Unlock VIP Vault releases, ad-free playback, and director-grade HD collections with membership access.",
+      "ctaLabel": "Explore Premium",
+      "ctaTarget": "premium",
+      "ctaUrl": "",
+      "imageUrl": "/src/assets/images/thumb_silk_shadow_1797665937739.jpg"
+    }
+  },
+  "activityLogs": [
+    {
+      "id": "log-b0abaeb9",
+      "actorId": "system",
+      "actorRole": "system",
+      "actorLabel": "System",
+      "action": "PLATFORM_INITIALIZED",
+      "targetType": "system",
+      "targetId": "bootstrap",
+      "details": "Initialized POM POM GROUP database collections and allowlisted owner admin identifier.",
+      "createdAt": "2026-12-19T12:51:36.683Z"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notif-welcome",
+      "title": "Welcome to POM POM GROUP",
+      "message": "Guest browsing is ready. Save favorites, like videos, and join discussions anytime.",
+      "createdAt": "2026-12-19T12:51:36.683Z"
+    },
+    {
+      "id": "notif-stage",
+      "title": "Featured Release",
+      "message": "Crimson Soundstage: Director Opening Reel is now featured on the homepage.",
+      "createdAt": "2026-12-19T12:51:36.683Z",
+      "targetVideoId": "vid-crimson-stage"
+    }
+  ]
+}
