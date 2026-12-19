@@ -785,10 +785,12 @@ export default function App() {
                 {section === 'profile' && currentUser && (
                   <ProfileView
                     user={currentUser}
+                    settings={settings}
                     onUserUpdated={(u) => setCurrentUser(u)}
                     onOpenAuth={(mode) => setAuthModalMode(mode)}
                     onLogout={handleLogoutUser}
                     onSelectVideo={openVideo}
+                    onNavigate={navigateTo}
                     onToast={showToast}
                   />
                 )}
@@ -911,9 +913,15 @@ export default function App() {
           currentUser={currentUser}
           initialMode={authModalMode}
           onClose={() => setAuthModalMode(null)}
-          onAuthenticated={(u) => {
+          onAuthenticated={(u, authMode) => {
             setCurrentUser(u);
-            showToast(`Signed in as ${u.username}.`);
+            setGuestIdHeader(null);
+            showToast(
+              authMode === 'register'
+                ? `স্বাগতম ${u.username}! আপনার অ্যাকাউন্ট তৈরি হয়েছে।`
+                : `Signed in as ${u.username}.`,
+            );
+            navigateTo('profile');
             loadBootstrap();
           }}
         />

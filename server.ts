@@ -29,6 +29,8 @@ interface StoredUser {
   id: string;
   username: string;
   contact: string;
+  email?: string;
+  phone?: string;
   role: 'guest' | 'member';
   membership: 'free' | 'vip';
   avatarUrl: string;
@@ -385,7 +387,7 @@ function hashToken(token: string): string {
 const USER_COOKIE_NAME = 'ppg_user_sid';
 const ADMIN_COOKIE_NAME = 'ppg_admin_sid';
 const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
-const USER_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const USER_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 365; // 365 days permanent session
 
 interface SessionEntry {
   tokenHash: string;
@@ -1053,11 +1055,24 @@ function addActivityLog(
   }
 }
 
+function getUserEmail(u: StoredUser): string {
+  if (u.email) return u.email.toLowerCase();
+  return u.contact && u.contact.includes('@') ? u.contact.toLowerCase() : '';
+}
+
+function getUserPhone(u: StoredUser): string {
+  if (u.phone) return normalizePhone(u.phone) || u.phone;
+  if (u.contact && !u.contact.includes('@')) return normalizePhone(u.contact) || u.contact;
+  return '';
+}
+
 function sanitizeUser(u: StoredUser) {
   return {
     id: u.id,
     username: u.username,
-    contact: u.contact,
+    contact: u.contact || getUserPhone(u) || getUserEmail(u),
+    email: getUserEmail(u),
+    phone: getUserPhone(u),
     role: u.role,
     membership: u.membership,
     avatarUrl: u.avatarUrl,
@@ -1068,6 +1083,7 @@ function sanitizeUser(u: StoredUser) {
     likedCount: db.likes.filter((l) => l.userId === u.id).length,
     commentCount: db.comments.filter((c) => c.userId === u.id).length,
     savedCount: db.favorites.filter((f) => f.userId === u.id).length,
+    downloadCount: db.downloads.filter((d) => d.userId === u.id).length,
   };
 }
 
@@ -1745,11 +1761,45 @@ app.post('/api/auth/guest', async (req, res) => {
   });
 });
 
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
+function findMemberByIdentifier(database: DatabaseSchema, identifier: string): StoredUser | undefined {
+  const trimmed = identifier.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.includes('@')) {
+    const emailLower = trimmed.toLowerCase();
+    return database.users.find(
+      (u) => u.role === 'member' && getUserEmail(u) === emailLower,
+    );
+  }
+  const normalized = normalizePhone(trimmed);
+  const rawLower = trimmed.toLowerCase();
+  return database.users.find((u) => {
+    if (u.role !== 'member') return false;
+    const uPhone = getUserPhone(u);
+    if (normalized && uPhone && uPhone === normalized) return true;
+    return u.contact.toLowerCase() === rawLower;
+  });
+}
+
 app.post('/api/auth/register', async (req, res) => {
   if (!checkAuthRateLimit(req, res, 'user_register')) return;
-  const username = clampString(req.body?.username, 40);
+  const username = clampString(req.body?.fullName ?? req.body?.username, 60);
+  const rawEmail = clampString(req.body?.email, 120).toLowerCase();
+  const rawPhone = clampString(req.body?.phone, 40);
   const rawContact = clampString(req.body?.contact, 120);
-  const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
+
+  let email = rawEmail;
+  let phone = rawPhone ? normalizePhone(rawPhone) || rawPhone : '';
+
+  // Backward compatibility for callers submitting a single `contact` field
+  if (!email && !phone && rawContact) {
+    if (rawContact.includes('@')) email = rawContact.toLowerCase();
+    else phone = normalizePhone(rawContact) || rawContact;
+  }
+
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const confirmPassword =
     typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : undefined;
@@ -1757,41 +1807,54 @@ app.post('/api/auth/register', async (req, res) => {
     clampString(req.body?.guestId, 80) || getSessionFromRequest(req, 'user')?.subjectId || '';
 
   if (username.length < 2) {
-    res.status(400).json({ error: 'Username must be at least 2 characters.' });
+    res.status(400).json({ error: 'অনুগ্রহ করে আপনার পুরো নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
     return;
   }
-  if (!contact || contact.length < 5) {
-    res.status(400).json({ error: 'Please enter a valid phone number or email.' });
+  if (!email && !phone) {
+    res.status(400).json({ error: 'কমপক্ষে একটি ইমেইল ঠিকানা অথবা মোবাইল নম্বর দিন।' });
+    return;
+  }
+  if (email && !isValidEmail(email)) {
+    res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা দিন (যেমন: name@example.com)।' });
+    return;
+  }
+  if (phone && !isValidPhone(phone)) {
+    res.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (যেমন: 01XXXXXXXXX)।' });
     return;
   }
   if (password.length < 6) {
-    res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
     return;
   }
   if (confirmPassword !== undefined && password !== confirmPassword) {
-    res.status(400).json({ error: 'Passwords do not match.' });
+    res.status(400).json({ error: 'পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।' });
     return;
   }
 
+  const primaryContact = phone || email;
+
   try {
     const user = await withDbLock((database) => {
-      const existing = database.users.find(
-        (u) => u.role === 'member' && u.contact.toLowerCase() === contact,
-      );
-      if (existing) {
-        throw new Error('ACCOUNT_EXISTS');
+      if (email && findMemberByIdentifier(database, email)) {
+        throw new Error('EMAIL_EXISTS');
+      }
+      if (phone && findMemberByIdentifier(database, phone)) {
+        throw new Error('PHONE_EXISTS');
       }
 
       const { hash, salt } = hashPassword(password);
       const now = new Date().toISOString();
 
+      // Never grant admin role during normal user registration
       const guest = upgradeGuestId
         ? database.users.find((u) => u.id === upgradeGuestId && u.role === 'guest')
         : undefined;
 
       if (guest) {
         guest.username = username;
-        guest.contact = contact;
+        guest.contact = primaryContact;
+        guest.email = email;
+        guest.phone = phone;
         guest.role = 'member';
         guest.passwordHash = hash;
         guest.passwordSalt = salt;
@@ -1802,7 +1865,9 @@ app.post('/api/auth/register', async (req, res) => {
       const created: StoredUser = {
         id: `usr-${crypto.randomUUID().slice(0, 12)}`,
         username,
-        contact,
+        contact: primaryContact,
+        email,
+        phone,
         role: 'member',
         membership: 'free',
         avatarUrl: '',
@@ -1831,38 +1896,50 @@ app.post('/api/auth/register', async (req, res) => {
       token,
     });
   } catch (err) {
-    if (err instanceof Error && err.message === 'ACCOUNT_EXISTS') {
-      res.status(409).json({ error: 'An account with this email or phone already exists.' });
+    if (err instanceof Error && err.message === 'EMAIL_EXISTS') {
+      res.status(409).json({ error: 'এই ইমেইল ঠিকানা দিয়ে আগেই একটি অ্যাকাউন্ট খোলা হয়েছে।' });
       return;
     }
-    res.status(500).json({ error: 'Failed to create account.' });
+    if (err instanceof Error && err.message === 'PHONE_EXISTS') {
+      res.status(409).json({ error: 'এই মোবাইল নম্বর দিয়ে আগেই একটি অ্যাকাউন্ট খোলা হয়েছে।' });
+      return;
+    }
+    res.status(500).json({ error: 'অ্যাকাউন্ট তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।' });
   }
 });
 
 app.post('/api/auth/login', async (req, res) => {
   if (!checkAuthRateLimit(req, res, 'user_login')) return;
+  const rawEmail = clampString(req.body?.email, 120);
+  const rawPhone = clampString(req.body?.phone, 40);
   const rawContact = clampString(req.body?.contact, 120);
-  const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
+  const identifier = rawEmail || rawPhone || rawContact;
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (!contact || !password) {
-    res.status(400).json({ error: 'Email/phone and password are required.' });
+  if (!identifier) {
+    res.status(400).json({ error: 'অনুগ্রহ করে ইমেইল অথবা মোবাইল নম্বর দিন।' });
+    return;
+  }
+  if (!password) {
+    res.status(400).json({ error: 'অনুগ্রহ করে পাসওয়ার্ড দিন।' });
     return;
   }
 
-  const user = db.users.find(
-    (u) => u.role === 'member' && u.contact.toLowerCase() === contact,
-  );
+  const user = findMemberByIdentifier(db, identifier);
   if (!user) {
-    res.status(401).json({ error: 'Account not registered.' });
+    res.status(401).json({
+      error: identifier.includes('@')
+        ? 'এই ইমেইল ঠিকানায় কোনো অ্যাকাউন্ট পাওয়া যায়নি।'
+        : 'এই মোবাইল নম্বরে কোনো অ্যাকাউন্ট পাওয়া যায়নি।',
+    });
     return;
   }
   if (!verifyPassword(password, user.passwordHash, user.passwordSalt)) {
-    res.status(401).json({ error: 'Incorrect password.' });
+    res.status(401).json({ error: 'পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।' });
     return;
   }
   if (user.isBanned) {
-    res.status(403).json({ error: 'This account has been suspended.' });
+    res.status(403).json({ error: 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।' });
     return;
   }
 
@@ -1900,33 +1977,126 @@ app.post('/api/auth/logout', async (req, res) => {
 app.patch('/api/profile', async (req, res) => {
   const user = getOptionalUser(req);
   if (!user) {
-    res.status(401).json({ error: 'Session required.' });
+    res.status(401).json({ error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' });
     return;
   }
 
-  const username = req.body?.username !== undefined ? clampString(req.body.username, 40) : undefined;
+  const username =
+    req.body?.fullName !== undefined || req.body?.username !== undefined
+      ? clampString(req.body?.fullName ?? req.body?.username, 60)
+      : undefined;
   const avatarUrl = req.body?.avatarUrl !== undefined ? clampString(req.body.avatarUrl, 500) : undefined;
+  const rawEmail = req.body?.email !== undefined ? clampString(req.body.email, 120).toLowerCase() : undefined;
+  const rawPhone = req.body?.phone !== undefined ? clampString(req.body.phone, 40) : undefined;
+  const normalizedPhone =
+    rawPhone !== undefined ? (rawPhone === '' ? '' : normalizePhone(rawPhone) || rawPhone) : undefined;
 
   if (avatarUrl !== undefined && avatarUrl !== '' && !isSafeHttpOrLocalUrl(avatarUrl)) {
-    res.status(400).json({ error: 'Invalid avatar URL.' });
+    res.status(400).json({ error: 'সঠিক প্রোফাইল ছবির লিংক দিন।' });
+    return;
+  }
+  if (rawEmail !== undefined && rawEmail !== '' && !isValidEmail(rawEmail)) {
+    res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা দিন।' });
+    return;
+  }
+  if (normalizedPhone !== undefined && normalizedPhone !== '' && !isValidPhone(normalizedPhone)) {
+    res.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন।' });
     return;
   }
 
-  const updated = await withDbLock((database) => {
+  try {
+    const updated = await withDbLock((database) => {
+      const target = database.users.find((u) => u.id === user.id);
+      if (!target) return null;
+
+      if (target.role === 'member') {
+        if (rawEmail) {
+          const dupEmail = database.users.find(
+            (u) => u.id !== target.id && u.role === 'member' && getUserEmail(u) === rawEmail,
+          );
+          if (dupEmail) throw new Error('EMAIL_EXISTS');
+        }
+        if (normalizedPhone) {
+          const dupPhone = database.users.find(
+            (u) => u.id !== target.id && u.role === 'member' && getUserPhone(u) === normalizedPhone,
+          );
+          if (dupPhone) throw new Error('PHONE_EXISTS');
+        }
+      }
+
+      if (username !== undefined && username.length >= 2) target.username = username;
+      if (avatarUrl !== undefined) target.avatarUrl = avatarUrl;
+      if (target.role === 'member') {
+        const nextEmail = rawEmail !== undefined ? rawEmail : getUserEmail(target);
+        const nextPhone = normalizedPhone !== undefined ? normalizedPhone : getUserPhone(target);
+        if (!nextEmail && !nextPhone) {
+          throw new Error('CONTACT_REQUIRED');
+        }
+        target.email = nextEmail;
+        target.phone = nextPhone;
+        target.contact = nextPhone || nextEmail;
+      }
+      target.lastActiveAt = new Date().toISOString();
+      return target;
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
+      return;
+    }
+
+    res.json({ user: sanitizeUser(updated) });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'EMAIL_EXISTS') {
+      res.status(409).json({ error: 'এই ইমেইল ঠিকানাটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' });
+      return;
+    }
+    if (err instanceof Error && err.message === 'PHONE_EXISTS') {
+      res.status(409).json({ error: 'এই মোবাইল নম্বরটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' });
+      return;
+    }
+    if (err instanceof Error && err.message === 'CONTACT_REQUIRED') {
+      res.status(400).json({ error: 'কমপক্ষে একটি ইমেইল অথবা মোবাইল নম্বর রাখতে হবে।' });
+      return;
+    }
+    res.status(500).json({ error: 'প্রোফাইল আপডেট করতে সমস্যা হয়েছে।' });
+  }
+});
+
+app.post('/api/profile/change-password', async (req, res) => {
+  const user = getOptionalUser(req);
+  if (!user || user.role !== 'member') {
+    res.status(401).json({ error: 'পাসওয়ার্ড পরিবর্তনের জন্য লগইন থাকা আবশ্যক।' });
+    return;
+  }
+
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
+
+  if (!currentPassword || !verifyPassword(currentPassword, user.passwordHash, user.passwordSalt)) {
+    res.status(401).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' });
+    return;
+  }
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    res.status(400).json({ error: 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।' });
+    return;
+  }
+
+  await withDbLock((database) => {
     const target = database.users.find((u) => u.id === user.id);
-    if (!target) return null;
-    if (username && username.length >= 2) target.username = username;
-    if (avatarUrl !== undefined) target.avatarUrl = avatarUrl;
+    if (!target) return;
+    const { hash, salt } = hashPassword(newPassword);
+    target.passwordHash = hash;
+    target.passwordSalt = salt;
     target.lastActiveAt = new Date().toISOString();
-    return target;
   });
 
-  if (!updated) {
-    res.status(404).json({ error: 'User not found.' });
-    return;
-  }
-
-  res.json({ user: sanitizeUser(updated) });
+  res.json({ ok: true, message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।' });
 });
 
 app.get('/api/profile/activity', (req, res) => {
@@ -1959,11 +2129,30 @@ app.get('/api/profile/activity', (req, res) => {
       videoTitle: db.videos.find((v) => v.id === c.videoId)?.title || 'Unknown Video',
     }));
 
+  const downloads = db.downloads
+    .filter((d) => d.userId === user.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((d) => {
+      const video = db.videos.find((v) => v.id === d.videoId);
+      const part = video?.parts?.find((p) => p.id === d.partId);
+      return {
+        id: d.id,
+        videoId: d.videoId,
+        videoTitle: video?.title || 'Deleted Video',
+        thumbnailUrl: part?.thumbnailUrl || video?.thumbnailUrl || '',
+        partId: d.partId,
+        partTitle: part?.title || `Part ${part?.partNumber || 1}`,
+        quality: part?.quality || 'HD',
+        createdAt: d.createdAt,
+      };
+    });
+
   res.json({
     likedVideos,
     savedVideos,
     historyVideos,
     comments,
+    downloads,
   });
 });
 
@@ -3085,7 +3274,7 @@ app.all(['/api/admin/auth/register', '/api/admin/auth/claim', '/api/admin/auth/r
   res.setHeader('Allow', 'POST, OPTIONS');
   res.status(405).json({ error: 'Method not allowed. Use POST for this authentication endpoint.' });
 });
-app.all(['/api/auth/guest', '/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => {
+app.all(['/api/auth/guest', '/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/profile/change-password'], (_req, res) => {
   res.setHeader('Allow', 'POST, OPTIONS');
   res.status(405).json({ error: 'Method not allowed. Use POST for this authentication endpoint.' });
 });

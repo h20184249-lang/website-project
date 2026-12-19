@@ -165,6 +165,8 @@ export interface UserProfile {
   id: string;
   username: string;
   contact: string;
+  email?: string;
+  phone?: string;
   role: 'guest' | 'member';
   membership: 'free' | 'vip';
   avatarUrl: string;
@@ -175,6 +177,18 @@ export interface UserProfile {
   likedCount?: number;
   commentCount?: number;
   savedCount?: number;
+  downloadCount?: number;
+}
+
+export interface DownloadHistoryItem {
+  id: string;
+  videoId: string;
+  videoTitle: string;
+  thumbnailUrl: string;
+  partId: string;
+  partTitle: string;
+  quality: 'HD' | 'SD';
+  createdAt: string;
 }
 
 export interface CommentItem {
