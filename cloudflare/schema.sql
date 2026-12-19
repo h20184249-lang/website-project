@@ -1,23 +1,28 @@
--- POM POM GROUP — Cloudflare D1 (SQLite) Reference Schema
--- Use this migration if deploying separately to Cloudflare Workers + D1.
--- Apply with: npx wrangler d1 execute <DB_NAME> --file=./cloudflare/schema.sql
+-- POM POM GROUP — Complete Cloudflare D1 (SQLite) Production Schema
+-- Apply with: npx wrangler d1 execute pom-pom-group-db --remote --file=./cloudflare/schema.sql
 
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
-  phone TEXT UNIQUE,
-  email TEXT UNIQUE,
+  contact TEXT NOT NULL DEFAULT '',
+  phone TEXT,
+  email TEXT,
   role TEXT NOT NULL DEFAULT 'guest' CHECK (role IN ('guest', 'member')),
   membership TEXT NOT NULL DEFAULT 'free' CHECK (membership IN ('free', 'vip')),
   avatar_url TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL DEFAULT '',
   password_salt TEXT NOT NULL DEFAULT '',
   is_banned INTEGER NOT NULL DEFAULT 0,
+  watch_history_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   last_active_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users (phone);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
 
 CREATE TABLE IF NOT EXISTS admins (
   id TEXT PRIMARY KEY,
@@ -71,9 +76,13 @@ CREATE TABLE IF NOT EXISTS videos (
   downloads_count INTEGER NOT NULL DEFAULT 0,
   likes_count INTEGER NOT NULL DEFAULT 0,
   comments_count INTEGER NOT NULL DEFAULT 0,
+  quality_options_json TEXT NOT NULL DEFAULT '["1080p HD","720p","480p"]',
   uploaded_by TEXT NOT NULL,
   upload_date TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_videos_category ON videos (category_id);
+CREATE INDEX IF NOT EXISTS idx_videos_published ON videos (is_published, upload_date);
 
 CREATE TABLE IF NOT EXISTS video_parts (
   id TEXT PRIMARY KEY,
@@ -87,16 +96,20 @@ CREATE TABLE IF NOT EXISTS video_parts (
   enabled INTEGER NOT NULL DEFAULT 1,
   is_published INTEGER NOT NULL DEFAULT 1,
   access_method TEXT NOT NULL DEFAULT 'free' CHECK (access_method IN ('free', 'premium', 'admin_approved', 'verified_reward')),
-  access_duration_hours INTEGER NOT NULL DEFAULT 0,
+  access_duration_hours INTEGER NOT NULL DEFAULT 24,
+  required_steps_json TEXT NOT NULL DEFAULT '[]',
   downloads_count INTEGER NOT NULL DEFAULT 0,
   unlocks_count INTEGER NOT NULL DEFAULT 0,
+  attempts_count INTEGER NOT NULL DEFAULT 0,
   UNIQUE (video_id, part_number)
 );
 
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY,
   video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
   parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
   is_hidden INTEGER NOT NULL DEFAULT 0,
@@ -104,21 +117,38 @@ CREATE TABLE IF NOT EXISTS comments (
   created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS likes (
-  id TEXT PRIMARY KEY,
-  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+CREATE INDEX IF NOT EXISTS idx_comments_video ON comments (video_id, created_at);
+
+CREATE TABLE IF NOT EXISTS comment_likes (
+  comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  UNIQUE (video_id, user_id)
+  PRIMARY KEY (comment_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS likes (
+  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (video_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS favorites (
+  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (video_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS downloads (
   id TEXT PRIMARY KEY,
   video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-  part_id TEXT REFERENCES video_parts(id) ON DELETE SET NULL,
-  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  part_id TEXT NOT NULL DEFAULT '',
+  user_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_downloads_user ON downloads (user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS views (
   id TEXT PRIMARY KEY,
@@ -127,6 +157,31 @@ CREATE TABLE IF NOT EXISTS views (
   day_bucket TEXT NOT NULL,
   created_at TEXT NOT NULL,
   UNIQUE (video_id, viewer_key, day_bucket)
+);
+
+CREATE TABLE IF NOT EXISTS part_access_records (
+  id TEXT PRIMARY KEY,
+  video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  part_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  completed_steps_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'pending_approval', 'unlocked', 'revoked', 'expired')),
+  unlocked_at TEXT,
+  expires_at TEXT,
+  granted_by TEXT,
+  source TEXT NOT NULL DEFAULT 'free',
+  updated_at TEXT NOT NULL,
+  UNIQUE (video_id, part_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS reward_claims (
+  claim_id TEXT PRIMARY KEY,
+  video_id TEXT NOT NULL,
+  part_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS advertisements (
@@ -143,11 +198,28 @@ CREATE TABLE IF NOT EXISTS advertisements (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  video_id TEXT NOT NULL,
+  video_title TEXT NOT NULL DEFAULT '',
+  comment_id TEXT,
+  comment_snippet TEXT,
+  category TEXT NOT NULL DEFAULT 'other',
+  reason TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  reporter_id TEXT NOT NULL DEFAULT '',
+  contact_info TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'resolved', 'takedown')),
+  created_at TEXT NOT NULL,
+  resolved_at TEXT,
+  resolved_by TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   message TEXT NOT NULL,
-  target_video_id TEXT REFERENCES videos(id) ON DELETE SET NULL,
+  target_video_id TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -180,6 +252,12 @@ CREATE TABLE IF NOT EXISTS admin_activity_logs (
   target_id TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL
 );
 
 -- Reserve initial owner administrator record exclusively for 01727936180 (no default password)

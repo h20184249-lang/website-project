@@ -164,7 +164,7 @@ export default function App() {
   useEffect(() => {
     loadBootstrap();
     const syncRoute = () => {
-      const p = window.location.pathname.toLowerCase();
+      const p = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
       if (p === '/admin' || p.startsWith('/admin/')) {
         setSection('admin');
         return;
@@ -174,9 +174,38 @@ export default function App() {
       if (vParam) {
         setSelectedVideoId(vParam);
         setSection('watch');
-      } else {
-        setSection((prev) => (prev === 'admin' ? 'home' : prev));
+        return;
       }
+      if (p === '/login') {
+        setSection('home');
+        setAuthModalMode('login');
+        return;
+      }
+      if (p === '/register') {
+        setSection('home');
+        setAuthModalMode('register');
+        return;
+      }
+      if (p === '/profile' || p === '/dashboard') {
+        setSection('profile');
+        return;
+      }
+      const routeMap: Record<string, AppSection> = {
+        '/trending': 'trending',
+        '/new': 'new',
+        '/most-viewed': 'most-viewed',
+        '/categories': 'categories',
+        '/premium': 'premium',
+        '/about': 'about',
+        '/contact': 'contact',
+        '/privacy': 'privacy',
+        '/terms': 'terms',
+      };
+      if (routeMap[p]) {
+        setSection(routeMap[p]);
+        return;
+      }
+      setSection((prev) => (prev === 'admin' ? 'home' : prev));
     };
     syncRoute();
     window.addEventListener('popstate', syncRoute);
@@ -199,8 +228,11 @@ export default function App() {
       if (!window.location.pathname.startsWith('/admin')) {
         window.history.pushState({}, '', '/admin/login');
       }
-    } else if (window.location.pathname.startsWith('/admin') || window.location.search.includes('v=')) {
-      window.history.pushState({}, '', '/');
+    } else {
+      const targetPath = next === 'home' ? '/' : `/${next}`;
+      if (window.location.pathname !== targetPath || window.location.search.includes('v=')) {
+        window.history.pushState({}, '', targetPath);
+      }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }

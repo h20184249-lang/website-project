@@ -1,0 +1,39 @@
+# POM POM GROUP — Cloudflare Workers Production Configuration
+# Free-tier compatible: Workers Static Assets + D1 (SQLite) + R2 (optional media uploads)
+#
+# First-time setup commands:
+#   1. npx wrangler d1 create pom-pom-group-db
+#      (Copy the returned database_id below)
+#   2. npx wrangler d1 execute pom-pom-group-db --remote --file=./cloudflare/schema.sql
+#   3. npx wrangler d1 execute pom-pom-group-db --remote --file=./cloudflare/seed.sql
+#   4. npx wrangler r2 bucket create pom-pom-group-media
+#   5. npx wrangler secret put ADMIN_SETUP_CODE     (optional, for owner password recovery)
+#   6. npm run build && npx wrangler deploy
+
+name = "pom-pom-group"
+main = "cloudflare/worker.ts"
+compatibility_date = "2025-02-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/uploads/*"]
+
+[vars]
+OWNER_ADMIN_PHONE = "01727936180"
+
+# Bind your existing Cloudflare D1 database here (replace database_id after `wrangler d1 create`)
+[[d1_databases]]
+binding = "DB"
+database_name = "pom-pom-group-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Bind your Cloudflare R2 bucket for thumbnail/video uploads (free tier: 10 GB storage, 0 egress fees)
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "pom-pom-group-media"
+
+[observability]
+enabled = true
