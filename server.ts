@@ -218,6 +218,7 @@ interface StoredReport {
 
 interface StoredSettings {
   siteName: string;
+  logoUrl?: string;
   tagline: string;
   announcement: string;
   ageGateEnabled: boolean;
@@ -225,6 +226,12 @@ interface StoredSettings {
   defaultAccessMode: 'free' | 'premium' | 'membership';
   copyrightEmail: string;
   contactEmail: string;
+  socialLinks?: {
+    twitter?: string;
+    telegram?: string;
+    instagram?: string;
+    youtube?: string;
+  };
   aboutUs: string;
   privacyPolicy: string;
   termsOfService: string;
@@ -1517,9 +1524,37 @@ function computeOverviewStats() {
 
 // ---------------- Auth Middleware ----------------
 
+// Sliding-window rate limiter for auth endpoints (anti-brute-force)
+const authRateBuckets = new Map<string, number[]>();
+const AUTH_RATE_LIMIT_MAX = 15;
+const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+function checkAuthRateLimit(req: Request, res: Response, bucketName: string): boolean {
+  const key = `${bucketName}:${req.ip || 'unknown'}`;
+  const now = Date.now();
+  const recent = (authRateBuckets.get(key) || []).filter((t) => now - t < AUTH_RATE_LIMIT_WINDOW_MS);
+  if (recent.length >= AUTH_RATE_LIMIT_MAX) {
+    const retryAfterSec = Math.max(1, Math.ceil((AUTH_RATE_LIMIT_WINDOW_MS - (now - recent[0])) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({
+      error: 'Too many authentication attempts. Please wait a few minutes and try again.',
+    });
+    return false;
+  }
+  recent.push(now);
+  authRateBuckets.set(key, recent);
+  return true;
+}
+
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   const session = getSessionFromRequest(req, 'admin');
   if (!session || session.type !== 'admin') {
+    // Return HTTP 403 when a normal guest/member user tries to access admin routes
+    const userSession = getSessionFromRequest(req, 'user');
+    if (userSession) {
+      res.status(403).json({ error: 'Forbidden: Administrator access required.' });
+      return;
+    }
     res.status(401).json({ error: 'Admin authentication required.' });
     return;
   }
@@ -1711,10 +1746,13 @@ app.post('/api/auth/guest', async (req, res) => {
 });
 
 app.post('/api/auth/register', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'user_register')) return;
   const username = clampString(req.body?.username, 40);
   const rawContact = clampString(req.body?.contact, 120);
   const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const confirmPassword =
+    typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : undefined;
   const upgradeGuestId =
     clampString(req.body?.guestId, 80) || getSessionFromRequest(req, 'user')?.subjectId || '';
 
@@ -1723,11 +1761,15 @@ app.post('/api/auth/register', async (req, res) => {
     return;
   }
   if (!contact || contact.length < 5) {
-    res.status(400).json({ error: 'Please enter a valid email or phone number.' });
+    res.status(400).json({ error: 'Please enter a valid phone number or email.' });
     return;
   }
   if (password.length < 6) {
     res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    return;
+  }
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    res.status(400).json({ error: 'Passwords do not match.' });
     return;
   }
 
@@ -1798,6 +1840,7 @@ app.post('/api/auth/register', async (req, res) => {
 });
 
 app.post('/api/auth/login', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'user_login')) return;
   const rawContact = clampString(req.body?.contact, 120);
   const contact = rawContact.includes('@') ? rawContact.toLowerCase() : normalizePhone(rawContact) || rawContact.toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -2591,10 +2634,13 @@ app.get('/api/admin/auth/status', (req, res) => {
   res.json({
     setupRequired: !hasEnvPasscode && !hasSavedHash,
     ownerRegistered: hasEnvPasscode || hasSavedHash,
+    ownerHasPassword: hasSavedHash,
+    ownerRecordIncomplete: Boolean(owner) && !hasSavedHash && !hasEnvPasscode,
     envPasscodeActive: hasEnvPasscode,
     otpRequired: smsConfigured,
     smsDeliveryConfigured: smsConfigured,
     setupCodeRequired: setupCodeConfigured,
+    recoveryAvailable: !hasEnvPasscode && (smsConfigured || setupCodeConfigured),
     authenticated: Boolean(activeAdmin),
     admin: activeAdmin
       ? {
@@ -2609,6 +2655,7 @@ app.get('/api/admin/auth/status', (req, res) => {
 
 // Optional real SMS OTP dispatch (never leaks OTP code in HTTP response)
 app.post('/api/admin/auth/request-otp', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'admin_otp')) return;
   const phone = normalizePhone(req.body?.phone);
   if (!isValidPhone(phone)) {
     res.status(400).json({ error: 'Invalid phone number.' });
@@ -2679,6 +2726,7 @@ app.post('/api/admin/auth/request-otp', async (req, res) => {
 });
 
 async function handleOwnerAdminRegistration(req: Request, res: Response): Promise<void> {
+  if (!checkAuthRateLimit(req, res, 'admin_register')) return;
   if (ENV_ADMIN_PASSCODE.length > 0) {
     res.status(403).json({
       error: 'Administrator credentials are managed via server environment settings.',
@@ -2796,7 +2844,158 @@ async function handleOwnerAdminRegistration(req: Request, res: Response): Promis
 app.post('/api/admin/auth/register', handleOwnerAdminRegistration);
 app.post('/api/admin/auth/claim', handleOwnerAdminRegistration);
 
+// Secure Owner Password Recovery (preserves existing admin-owner record; zero duplicates)
+app.post('/api/admin/auth/request-recovery-otp', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'admin_recovery_otp')) return;
+  const phone = normalizePhone(req.body?.phone);
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
+    return;
+  }
+  if (phone !== OWNER_ADMIN_PHONE) {
+    res.status(403).json({ error: 'Password recovery is reserved exclusively for the allowlisted owner phone number.' });
+    return;
+  }
+  if (ENV_ADMIN_PASSCODE.length > 0) {
+    res.status(403).json({ error: 'Administrator credentials are managed via server environment settings.' });
+    return;
+  }
+  if (!SMS_WEBHOOK_URL || !isSafeWebhookUrl(SMS_WEBHOOK_URL)) {
+    res.status(503).json({
+      error: 'SMS recovery provider is not configured on this server. Set SMS_WEBHOOK_URL or ADMIN_SETUP_CODE in Secrets.',
+    });
+    return;
+  }
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const { hash, salt } = hashPassword(otpCode);
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  try {
+    const webhookRes = await fetch(SMS_WEBHOOK_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(SMS_WEBHOOK_TOKEN ? { Authorization: `Bearer ${SMS_WEBHOOK_TOKEN}` } : {}),
+      },
+      body: JSON.stringify({
+        to: OWNER_ADMIN_PHONE,
+        message: `POM POM GROUP owner password recovery code: ${otpCode}. Expires in 10 minutes.`,
+      }),
+    });
+    if (!webhookRes.ok) {
+      res.status(502).json({ error: 'Failed to deliver recovery OTP via SMS provider.' });
+      return;
+    }
+  } catch {
+    res.status(502).json({ error: 'Unable to reach SMS verification provider.' });
+    return;
+  }
+  await withDbLock((database) => {
+    database.otpChallenges = database.otpChallenges.filter((c) => c.phone !== OWNER_ADMIN_PHONE);
+    database.otpChallenges.push({
+      phone: OWNER_ADMIN_PHONE,
+      codeHash: hash,
+      codeSalt: salt,
+      expiresAt,
+      attempts: 0,
+      createdAt: new Date().toISOString(),
+    });
+  });
+  res.json({ sent: true, expiresInSeconds: 600, message: 'Recovery code sent to the allowlisted owner phone.' });
+});
+
+app.post('/api/admin/auth/recover', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'admin_recover')) return;
+  if (ENV_ADMIN_PASSCODE.length > 0) {
+    res.status(403).json({ error: 'Administrator credentials are managed via server environment settings.' });
+    return;
+  }
+  const phone = normalizePhone(req.body?.phone);
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  const verificationCode = clampString(req.body?.verificationCode, 128);
+
+  if (!isValidPhone(phone)) {
+    res.status(400).json({ error: 'Invalid phone number.' });
+    return;
+  }
+  if (phone !== OWNER_ADMIN_PHONE) {
+    res.status(403).json({ error: 'Password recovery is reserved exclusively for the allowlisted owner phone number.' });
+    return;
+  }
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    return;
+  }
+
+  const smsConfigured = SMS_WEBHOOK_URL.length > 0 && isSafeWebhookUrl(SMS_WEBHOOK_URL);
+  const setupCodeConfigured = ENV_ADMIN_SETUP_CODE.length > 0;
+  if (!smsConfigured && !setupCodeConfigured) {
+    res.status(503).json({
+      error: 'Owner password recovery requires ADMIN_SETUP_CODE or SMS_WEBHOOK_URL configured in server Secrets.',
+    });
+    return;
+  }
+  if (setupCodeConfigured && (!verificationCode || !constantTimeEquals(verificationCode, ENV_ADMIN_SETUP_CODE))) {
+    res.status(403).json({ error: 'Invalid owner verification code.' });
+    return;
+  }
+
+  try {
+    await withDbLock((database) => {
+      const target = database.admins.find((a) => normalizePhone(a.phone) === OWNER_ADMIN_PHONE);
+      if (!target) throw new Error('OWNER_MISSING');
+      if (smsConfigured) {
+        const challenge = database.otpChallenges.find((c) => c.phone === OWNER_ADMIN_PHONE);
+        if (!challenge || Date.now() > challenge.expiresAt) throw new Error('OTP_MISSING');
+        if (challenge.attempts >= 5) throw new Error('OTP_LOCKED');
+        challenge.attempts += 1;
+        if (!verifyPassword(verificationCode, challenge.codeHash, challenge.codeSalt)) {
+          throw new Error('OTP_INVALID');
+        }
+        database.otpChallenges = database.otpChallenges.filter((c) => c.phone !== OWNER_ADMIN_PHONE);
+      }
+      const { hash, salt } = hashPassword(newPassword);
+      target.passwordHash = hash;
+      target.passwordSalt = salt;
+      target.phone = OWNER_ADMIN_PHONE;
+      target.isOwner = true;
+      // Invalidate all prior admin sessions on password recovery
+      database.sessions = database.sessions.filter((s) => !(s.type === 'admin' && s.subjectId === target.id));
+      addActivityLog(
+        database,
+        { subjectId: target.id, role: 'owner', phoneOrContact: target.phone },
+        'OWNER_PASSWORD_RECOVERED',
+        'admin',
+        target.id,
+        'Owner administrator password updated via verified recovery.',
+      );
+    });
+    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    res.json({
+      recovered: true,
+      redirectTo: 'login',
+      message: 'Owner password updated successfully. Please sign in with your new password.',
+    });
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.message === 'OTP_MISSING') {
+        res.status(400).json({ error: 'Verification code expired or not requested.' });
+        return;
+      }
+      if (err.message === 'OTP_LOCKED') {
+        res.status(429).json({ error: 'Too many invalid attempts. Request a new code.' });
+        return;
+      }
+      if (err.message === 'OTP_INVALID') {
+        res.status(403).json({ error: 'Invalid verification code.' });
+        return;
+      }
+    }
+    res.status(500).json({ error: 'Failed to recover owner password.' });
+  }
+});
+
 app.post('/api/admin/auth/login', async (req, res) => {
+  if (!checkAuthRateLimit(req, res, 'admin_login')) return;
   const phone = normalizePhone(req.body?.phone);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -2882,7 +3081,7 @@ app.all('/api/admin/auth/login', (_req, res) => {
   res.setHeader('Allow', 'POST, OPTIONS');
   res.status(405).json({ error: 'Method not allowed. Use POST for admin login.' });
 });
-app.all(['/api/admin/auth/register', '/api/admin/auth/claim', '/api/admin/auth/request-otp', '/api/admin/auth/logout'], (_req, res) => {
+app.all(['/api/admin/auth/register', '/api/admin/auth/claim', '/api/admin/auth/request-otp', '/api/admin/auth/request-recovery-otp', '/api/admin/auth/recover', '/api/admin/auth/logout'], (_req, res) => {
   res.setHeader('Allow', 'POST, OPTIONS');
   res.status(405).json({ error: 'Method not allowed. Use POST for this authentication endpoint.' });
 });
@@ -2911,6 +3110,7 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       })),
     advertisements: [...db.advertisements].sort((a, b) => a.position - b.position),
     reports: db.reports,
+    notifications: db.notifications.slice(0, 50),
     settings: db.settings,
     activityLogs: db.activityLogs.slice(0, 120),
     admins: db.admins.map((a) => ({
@@ -3369,6 +3569,9 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
   const updated = await withDbLock((database) => {
     const s = database.settings;
     if (req.body?.siteName !== undefined) s.siteName = clampString(req.body.siteName, 80) || s.siteName;
+    if (req.body?.logoUrl !== undefined && isSafeHttpOrLocalUrl(clampString(req.body.logoUrl, 400), true)) {
+      s.logoUrl = clampString(req.body.logoUrl, 400);
+    }
     if (req.body?.tagline !== undefined) s.tagline = clampString(req.body.tagline, 200);
     if (req.body?.announcement !== undefined) s.announcement = clampString(req.body.announcement, 300);
     if (typeof req.body?.ageGateEnabled === 'boolean') s.ageGateEnabled = req.body.ageGateEnabled;
@@ -3378,6 +3581,15 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
     }
     if (req.body?.copyrightEmail !== undefined) s.copyrightEmail = clampString(req.body.copyrightEmail, 160);
     if (req.body?.contactEmail !== undefined) s.contactEmail = clampString(req.body.contactEmail, 160);
+    if (req.body?.socialLinks && typeof req.body.socialLinks === 'object') {
+      const sl = req.body.socialLinks;
+      s.socialLinks = {
+        twitter: isSafeHttpOrLocalUrl(clampString(sl.twitter, 300), true) ? clampString(sl.twitter, 300) : '',
+        telegram: isSafeHttpOrLocalUrl(clampString(sl.telegram, 300), true) ? clampString(sl.telegram, 300) : '',
+        instagram: isSafeHttpOrLocalUrl(clampString(sl.instagram, 300), true) ? clampString(sl.instagram, 300) : '',
+        youtube: isSafeHttpOrLocalUrl(clampString(sl.youtube, 300), true) ? clampString(sl.youtube, 300) : '',
+      };
+    }
     if (req.body?.aboutUs !== undefined) s.aboutUs = clampString(req.body.aboutUs, 4000);
     if (req.body?.privacyPolicy !== undefined) s.privacyPolicy = clampString(req.body.privacyPolicy, 6000);
     if (req.body?.termsOfService !== undefined) s.termsOfService = clampString(req.body.termsOfService, 6000);
@@ -3402,6 +3614,45 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
   });
 
   res.json({ settings: updated });
+});
+
+// Notifications Management
+app.post('/api/admin/notifications', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const title = clampString(req.body?.title, 100);
+  const message = clampString(req.body?.message, 400);
+  if (!title || !message) {
+    res.status(400).json({ error: 'Notification title and message are required.' });
+    return;
+  }
+  const entry = await withDbLock((database) => {
+    const item: StoredNotification = {
+      id: `notif-${crypto.randomUUID().slice(0, 8)}`,
+      title,
+      message,
+      createdAt: new Date().toISOString(),
+    };
+    database.notifications.unshift(item);
+    addActivityLog(database, adminSession, 'NOTIFICATION_CREATED', 'notification', item.id, `Sent notification "${title}"`);
+    return item;
+  });
+  res.status(201).json({ notification: entry });
+});
+
+app.delete('/api/admin/notifications/:id', requireAdmin, async (req, res) => {
+  const adminSession = (req as Request & { adminSession: SessionEntry }).adminSession;
+  const deleted = await withDbLock((database) => {
+    const idx = database.notifications.findIndex((n) => n.id === req.params.id);
+    if (idx < 0) return false;
+    const [removed] = database.notifications.splice(idx, 1);
+    addActivityLog(database, adminSession, 'NOTIFICATION_DELETED', 'notification', removed.id, `Deleted notification "${removed.title}"`);
+    return true;
+  });
+  if (!deleted) {
+    res.status(404).json({ error: 'Notification not found.' });
+    return;
+  }
+  res.json({ ok: true });
 });
 
 // Admin Security: ONLY owner can create additional admins

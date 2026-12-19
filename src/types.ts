@@ -235,6 +235,7 @@ export interface PromoBannerSettings {
 
 export interface WebsiteSettings {
   siteName: string;
+  logoUrl?: string;
   tagline: string;
   announcement: string;
   ageGateEnabled: boolean;
@@ -242,6 +243,12 @@ export interface WebsiteSettings {
   defaultAccessMode: AccessRule;
   copyrightEmail: string;
   contactEmail: string;
+  socialLinks?: {
+    twitter?: string;
+    telegram?: string;
+    instagram?: string;
+    youtube?: string;
+  };
   aboutUs: string;
   privacyPolicy: string;
   termsOfService: string;

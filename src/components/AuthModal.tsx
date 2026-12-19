@@ -20,12 +20,17 @@ export function AuthModal({
   const [username, setUsername] = useState(currentUser?.role === 'guest' ? currentUser.username : '');
   const [contact, setContact] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    if (mode === 'register' && password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
     setLoading(true);
     try {
       if (mode === 'register') {
@@ -35,6 +40,7 @@ export function AuthModal({
             username: username.trim(),
             contact: contact.trim(),
             password,
+            confirmPassword,
             guestId: currentUser?.role === 'guest' ? currentUser.id : undefined,
           }),
         });
@@ -128,14 +134,14 @@ export function AuthModal({
 
           <div>
             <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-              Email or Phone Number
+              Phone Number (or Email)
             </label>
             <input
               type="text"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               required
-              placeholder="name@example.com or phone"
+              placeholder="01XXXXXXXXX or name@example.com"
               className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
             />
           </div>
@@ -152,6 +158,23 @@ export function AuthModal({
               className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
             />
           </div>
+
+          {mode === 'register' && (
+            <div>
+              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={6}
+                placeholder="Re-enter password"
+                className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
+              />
+            </div>
+          )}
 
           {error && <p className="text-xs text-[#ff4d7d]">{error}</p>}
 

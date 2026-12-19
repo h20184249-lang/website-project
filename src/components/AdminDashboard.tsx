@@ -46,6 +46,7 @@ import type {
   AdFormat,
   Category,
   CommentItem,
+  NotificationItem,
   ReportItem,
   ReportStatus,
   UserProfile,
@@ -67,10 +68,13 @@ interface AdminDashboardProps {
 interface AdminAuthState {
   setupRequired: boolean;
   ownerRegistered: boolean;
+  ownerHasPassword?: boolean;
+  ownerRecordIncomplete?: boolean;
   envPasscodeActive: boolean;
   otpRequired: boolean;
   smsDeliveryConfigured: boolean;
   setupCodeRequired: boolean;
+  recoveryAvailable?: boolean;
   authenticated: boolean;
   admin: { id: string; phone: string; displayName: string; isOwner: boolean } | null;
 }
@@ -83,6 +87,7 @@ interface AdminOverviewResponse {
   comments: CommentItem[];
   advertisements: Advertisement[];
   reports: ReportItem[];
+  notifications: NotificationItem[];
   settings: WebsiteSettings;
   activityLogs: ActivityLog[];
   admins: AdminUserSummary[];
@@ -111,8 +116,8 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Login / Exclusive Owner Registration form
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  // Login / Exclusive Owner Registration / Recovery form
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'recover'>('login');
   const [phoneInput, setPhoneInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [displayNameInput, setDisplayNameInput] = useState('Platform Owner');
@@ -130,6 +135,10 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   const [videoSearch, setVideoSearch] = useState('');
   const [videoSort, setVideoSort] = useState<'date' | 'views' | 'likes'>('date');
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'member' | 'guest'>('all');
+  const [notifTitle, setNotifTitle] = useState('');
+  const [notifMessage, setNotifMessage] = useState('');
 
   // Upload Video form
   const [uploadForm, setUploadForm] = useState({
@@ -175,11 +184,15 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
       });
       setAuthStatus(status);
       if (status.authenticated) {
+        if (window.location.pathname !== '/admin/dashboard') {
+          window.history.replaceState({}, '', '/admin/dashboard');
+        }
         await loadOverview();
-      } else if (status.setupRequired) {
-        setAuthMode('register');
       } else {
-        setAuthMode('login');
+        if (window.location.pathname !== '/admin/login') {
+          window.history.replaceState({}, '', '/admin/login');
+        }
+        setAuthMode(status.setupRequired ? 'register' : 'login');
       }
     } catch (err) {
       setStatusError(
@@ -194,6 +207,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
         otpRequired: false,
         smsDeliveryConfigured: false,
         setupCodeRequired: false,
+        recoveryAvailable: false,
         authenticated: false,
         admin: null,
       });
@@ -271,10 +285,56 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
       );
       // Explicitly redirect to Admin Login page after registration
       setAuthMode('login');
+      window.history.replaceState({}, '', '/admin/login');
       setAuthSuccess(res.message || 'Owner administrator registered. Please sign in.');
       onToast('Owner admin registered. Please sign in to continue.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Registration failed.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleRequestRecoveryOtp() {
+    setAuthError('');
+    setOtpSentMessage('');
+    setOtpSending(true);
+    try {
+      const res = await apiRequest<{ sent: boolean; message: string }>('/api/admin/auth/request-recovery-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phone: phoneInput.trim() }),
+      });
+      setOtpSentMessage(res.message);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send recovery code.');
+    } finally {
+      setOtpSending(false);
+    }
+  }
+
+  async function handleRecoverOwner(e: FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
+    setAuthLoading(true);
+    try {
+      const res = await apiRequest<{ recovered: boolean; message: string }>('/api/admin/auth/recover', {
+        method: 'POST',
+        body: JSON.stringify({
+          phone: phoneInput.trim(),
+          newPassword: passwordInput,
+          verificationCode: verificationCode.trim(),
+        }),
+      });
+      setPasswordInput('');
+      setVerificationCode('');
+      setOtpSentMessage('');
+      setAuthMode('login');
+      window.history.replaceState({}, '', '/admin/login');
+      setAuthSuccess(res.message);
+      onToast('Owner password reset. Please sign in.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Password recovery failed.');
     } finally {
       setAuthLoading(false);
     }
@@ -301,13 +361,17 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
       setAuthStatus((prev) => ({
         setupRequired: false,
         ownerRegistered: true,
+        ownerHasPassword: true,
+        ownerRecordIncomplete: false,
         envPasscodeActive: prev?.envPasscodeActive || false,
         otpRequired: prev?.otpRequired || false,
         smsDeliveryConfigured: prev?.smsDeliveryConfigured || false,
         setupCodeRequired: prev?.setupCodeRequired || false,
+        recoveryAvailable: prev?.recoveryAvailable || false,
         authenticated: true,
         admin: res.admin,
       }));
+      window.history.pushState({}, '', '/admin/dashboard');
       await loadOverview();
       onToast('Signed in to Admin Dashboard.');
     } catch (err) {
@@ -327,6 +391,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
     setData(null);
     setAuthMode('login');
     setAuthSuccess('');
+    window.history.pushState({}, '', '/admin/login');
     setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : null));
     onToast('Signed out of admin panel.');
   }
@@ -517,7 +582,9 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
 
   if (!authStatus.authenticated) {
     const isRegister = authMode === 'register';
-    const registrationLocked = !authStatus.setupRequired || authStatus.ownerRegistered;
+    const isRecover = authMode === 'recover';
+    // Only report owner as registered when status check succeeded AND server confirmed it!
+    const registrationLocked = !statusError && authStatus.ownerRegistered;
     return (
       <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl bg-[#0e0e11] border border-white/10 p-6 sm:p-8">
@@ -527,7 +594,13 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
 
           <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 mb-3">
             <Lock className="w-4 h-4 text-[#ed003b]" />
-            <span>{isRegister ? 'Exclusive Owner Registration' : 'Restricted Admin Access'}</span>
+            <span>
+              {isRecover
+                ? 'Owner Password Recovery'
+                : isRegister
+                  ? 'Exclusive Owner Registration'
+                  : 'Restricted Admin Access'}
+            </span>
           </div>
 
           {/* Separate Admin Login & Owner Registration Tabs */}
@@ -539,7 +612,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                 setAuthError('');
               }}
               className={`flex-1 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                !isRegister ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
+                authMode === 'login' ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
               }`}
             >
               Admin Login
@@ -557,6 +630,21 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
             >
               Owner Register
             </button>
+            {registrationLocked && !authStatus.envPasscodeActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('recover');
+                  setAuthError('');
+                  setAuthSuccess('');
+                }}
+                className={`flex-1 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  isRecover ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Recover
+              </button>
+            )}
           </div>
 
           {statusError && (
@@ -573,17 +661,25 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
           )}
 
           <h1 className="text-xl font-bold text-white text-center mb-2">
-            {isRegister ? 'Register Owner Administrator' : 'Administrator Sign In'}
+            {isRecover
+              ? 'Reset Owner Password'
+              : isRegister
+                ? 'Register Owner Administrator'
+                : 'Administrator Sign In'}
           </h1>
 
           <p className="text-xs text-neutral-400 text-center leading-relaxed mb-5">
-            {isRegister
-              ? authStatus.envPasscodeActive
-                ? 'Administrator credentials are managed via server environment settings.'
-                : registrationLocked
-                  ? 'Owner administrator account is already registered. Duplicate registration is permanently blocked.'
-                  : 'Only the allowlisted owner phone number (01727936180) may register as platform owner. Choose a strong password (min 8 chars). After registering, you will be redirected to Admin Login.'
-              : 'Sign in with your authorized administrator phone number and password.'}
+            {isRecover
+              ? 'Recover access to the existing owner account (01727936180) without creating a duplicate account. Server verification via ADMIN_SETUP_CODE or SMS OTP is required.'
+              : isRegister
+                ? statusError
+                  ? 'Unable to verify registration status while the server is unreachable.'
+                  : authStatus.envPasscodeActive
+                    ? 'Administrator credentials are managed via server environment settings.'
+                    : registrationLocked
+                      ? 'Owner administrator account is already registered. Use Admin Login or Recover to reset your password.'
+                      : 'Only the allowlisted owner phone number (01727936180) may register as platform owner. Choose a strong password (min 8 chars). After registering, you will be redirected to Admin Login.'
+                : 'Sign in with your authorized administrator phone number and password.'}
           </p>
 
           {authSuccess && (
@@ -593,15 +689,44 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
           )}
 
           {isRegister && registrationLocked ? (
-            <button
-              type="button"
-              onClick={() => setAuthMode('login')}
-              className="w-full h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] text-white font-semibold text-sm cursor-pointer"
-            >
-              Go to Admin Login
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setAuthMode('login')}
+                className="w-full h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] text-white font-semibold text-sm cursor-pointer"
+              >
+                Go to Admin Login
+              </button>
+              {!authStatus.envPasscodeActive && (
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('recover')}
+                  className="w-full h-10 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 text-xs font-medium cursor-pointer"
+                >
+                  Forgot Password? Recover Owner Account
+                </button>
+              )}
+            </div>
+          ) : isRecover && !authStatus.recoveryAvailable ? (
+            <div className="space-y-3">
+              <div className="rounded-xl bg-[#15151a] border border-white/10 p-3.5 text-xs text-neutral-300 leading-relaxed">
+                Owner password recovery is locked until either <span className="font-mono text-white">ADMIN_SETUP_CODE</span> or <span className="font-mono text-white">SMS_WEBHOOK_URL</span> is configured in server Secrets. You can also set <span className="font-mono text-white">ADMIN_PASSCODE</span> in Secrets to override owner login directly.
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthMode('login')}
+                className="w-full h-10 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-neutral-200 cursor-pointer"
+              >
+                Back to Admin Login
+              </button>
+            </div>
           ) : (
-            <form onSubmit={isRegister ? handleRegisterOwner : handleAdminLogin} className="space-y-4">
+            <form
+              onSubmit={
+                isRecover ? handleRecoverOwner : isRegister ? handleRegisterOwner : handleAdminLogin
+              }
+              className="space-y-4"
+            >
               {isRegister && (
                 <div>
                   <label className="block text-xs font-medium text-neutral-300 mb-1.5">Display Name</label>
@@ -622,12 +747,12 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
                   required
-                  placeholder={isRegister ? '01727936180' : 'Authorized phone number'}
+                  placeholder={isRegister || isRecover ? '01727936180' : 'Authorized phone number'}
                   className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
                 />
               </div>
 
-              {isRegister && (authStatus.smsDeliveryConfigured || authStatus.setupCodeRequired) && (
+              {(isRegister || isRecover) && (authStatus.smsDeliveryConfigured || authStatus.setupCodeRequired) && (
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-neutral-300">
                     {authStatus.smsDeliveryConfigured ? 'SMS OTP Verification Code' : 'Owner Verification Code'}
@@ -644,7 +769,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                     {authStatus.smsDeliveryConfigured && (
                       <button
                         type="button"
-                        onClick={handleRequestOtp}
+                        onClick={isRecover ? handleRequestRecoveryOtp : handleRequestOtp}
                         disabled={otpSending}
                         className="px-3.5 h-11 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50"
                       >
@@ -656,7 +781,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                 </div>
               )}
 
-              {isRegister && !authStatus.smsDeliveryConfigured && !authStatus.setupCodeRequired && (
+              {isRegister && !statusError && !authStatus.smsDeliveryConfigured && !authStatus.setupCodeRequired && (
                 <p className="text-[11px] text-neutral-500 rounded-lg bg-[#14141a] border border-white/[0.06] px-3 py-2">
                   SMS OTP delivery is not configured yet on this server. First-run registration is locked exclusively to the allowlisted owner number on the backend and permanently locks after setup.
                 </p>
@@ -664,14 +789,18 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
 
               <div>
                 <label className="block text-xs font-medium text-neutral-300 mb-1.5">
-                  {isRegister ? 'Create Strong Password (min 8 chars)' : 'Admin Password'}
+                  {isRecover
+                    ? 'New Strong Password (min 8 chars)'
+                    : isRegister
+                      ? 'Create Strong Password (min 8 chars)'
+                      : 'Admin Password'}
                 </label>
                 <input
                   type="password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   required
-                  minLength={isRegister ? 8 : 1}
+                  minLength={isRegister || isRecover ? 8 : 1}
                   placeholder="Enter secure password"
                   className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-500"
                 />
@@ -690,9 +819,11 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
               >
                 {authLoading
                   ? 'Verifying...'
-                  : isRegister
-                    ? 'Register Owner Account'
-                    : 'Sign In to Dashboard'}
+                  : isRecover
+                    ? 'Reset Owner Password'
+                    : isRegister
+                      ? 'Register Owner Account'
+                      : 'Sign In to Dashboard'}
               </button>
             </form>
           )}
@@ -945,6 +1076,41 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                               <Bar dataKey="views" fill="#ff1680" radius={[6, 6, 0, 0]} />
                             </BarChart>
                           </ResponsiveContainer>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="rounded-xl bg-[#0e0e11] border border-white/10 p-5 space-y-3">
+                        <h2 className="text-sm font-semibold text-white">Most Viewed Videos</h2>
+                        <div className="divide-y divide-white/[0.06]">
+                          {[...data.videos]
+                            .sort((a, b) => b.viewsCount - a.viewsCount)
+                            .slice(0, 5)
+                            .map((v) => (
+                              <div key={v.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                                <span className="text-neutral-200 truncate">{v.title}</span>
+                                <span className="font-mono tabular-nums text-[#ff4588] shrink-0">
+                                  {formatCount(v.viewsCount)} views
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-[#0e0e11] border border-white/10 p-5 space-y-3">
+                        <h2 className="text-sm font-semibold text-white">Most Downloaded Videos</h2>
+                        <div className="divide-y divide-white/[0.06]">
+                          {[...data.videos]
+                            .sort((a, b) => (b.downloadsCount || 0) - (a.downloadsCount || 0))
+                            .slice(0, 5)
+                            .map((v) => (
+                              <div key={v.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                                <span className="text-neutral-200 truncate">{v.title}</span>
+                                <span className="font-mono tabular-nums text-[#e5b94c] shrink-0">
+                                  {formatCount(v.downloadsCount || 0)} downloads
+                                </span>
+                              </div>
+                            ))}
                         </div>
                       </div>
                     </div>
@@ -1406,31 +1572,71 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                 )}
 
                 {/* 5. USERS */}
-                {activeTab === 'users' && (
-                  <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#0e0e11]">
-                    {data.users.length === 0 ? (
+                {activeTab === 'users' && (() => {
+                  const filteredUsers = data.users.filter((u) => {
+                    if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+                    const q = userSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      u.username.toLowerCase().includes(q) ||
+                      (u.contact || '').toLowerCase().includes(q) ||
+                      u.id.toLowerCase().includes(q)
+                    );
+                  });
+                  return (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-3 justify-between">
+                      <input
+                        type="search"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Search by username, phone, or ID..."
+                        className="w-full sm:w-72 h-10 px-3.5 rounded-xl bg-[#121216] border border-white/10 text-sm text-white placeholder:text-neutral-500"
+                      />
+                      <div className="flex gap-1 p-1 rounded-xl bg-[#121216] border border-white/[0.06]">
+                        {(['all', 'member', 'guest'] as const).map((rf) => (
+                          <button
+                            key={rf}
+                            type="button"
+                            onClick={() => setUserRoleFilter(rf)}
+                            className={`px-3 h-8 rounded-lg text-xs font-medium capitalize cursor-pointer ${
+                              userRoleFilter === rf ? 'bg-[#ed003b] text-white' : 'text-neutral-400 hover:text-white'
+                            }`}
+                          >
+                            {rf === 'all' ? 'All Users' : `${rf}s`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#0e0e11]">
+                    {filteredUsers.length === 0 ? (
                       <p className="p-8 text-center text-sm text-neutral-500">
-                        No guest or member accounts recorded yet.
+                        No matching guest or member accounts found.
                       </p>
                     ) : (
-                      <table className="w-full text-sm text-left min-w-[680px]">
+                      <table className="w-full text-sm text-left min-w-[740px]">
                         <thead className="text-xs text-neutral-400 border-b border-white/10 bg-[#121216]">
                           <tr>
                             <th className="py-3 px-4">User</th>
                             <th className="py-3 px-3">Role</th>
+                            <th className="py-3 px-3">Activity</th>
                             <th className="py-3 px-3">Membership</th>
                             <th className="py-3 px-3">Last Active</th>
                             <th className="py-3 px-4 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/[0.06]">
-                          {data.users.map((u) => (
+                          {filteredUsers.map((u) => (
                             <tr key={u.id}>
                               <td className="py-3 px-4">
                                 <p className="font-medium text-white">{u.username}</p>
-                                <p className="text-xs text-neutral-500">{u.contact || 'Guest session'}</p>
+                                <p className="text-xs text-neutral-500">{u.contact || u.id}</p>
                               </td>
                               <td className="py-3 px-3 text-xs capitalize text-neutral-300">{u.role}</td>
+                              <td className="py-3 px-3 text-xs text-neutral-400 font-mono tabular-nums">
+                                {u.likedCount || 0}L · {u.commentCount || 0}C · {u.savedCount || 0}S
+                              </td>
                               <td className="py-3 px-3 text-xs">
                                 <button
                                   type="button"
@@ -1477,8 +1683,10 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                         </tbody>
                       </table>
                     )}
+                    </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* 6. COMMENTS */}
                 {activeTab === 'comments' && (
@@ -1965,6 +2173,33 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                         className="w-full p-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white"
                       />
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs text-neutral-400 mb-1.5">Logo Image URL (optional)</label>
+                        <input
+                          type="url"
+                          value={settingsDraft.logoUrl || ''}
+                          onChange={(e) => setSettingsDraft({ ...settingsDraft, logoUrl: e.target.value })}
+                          placeholder="https://... or /uploads/..."
+                          className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-neutral-400 mb-1.5">Telegram / Social Link</label>
+                        <input
+                          type="url"
+                          value={settingsDraft.socialLinks?.telegram || ''}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              socialLinks: { ...(settingsDraft.socialLinks || {}), telegram: e.target.value },
+                            })
+                          }
+                          placeholder="https://t.me/..."
+                          className="w-full h-11 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white placeholder:text-neutral-600"
+                        />
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={handleSaveSettings}
@@ -1972,6 +2207,72 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
                     >
                       Save Website Settings
                     </button>
+
+                    {/* Notifications Manager */}
+                    <div className="pt-6 border-t border-white/10 space-y-4">
+                      <h3 className="text-sm font-semibold text-white">Send Platform Notification</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={notifTitle}
+                          onChange={(e) => setNotifTitle(e.target.value)}
+                          placeholder="Notification title"
+                          className="h-10 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white"
+                        />
+                        <input
+                          type="text"
+                          value={notifMessage}
+                          onChange={(e) => setNotifMessage(e.target.value)}
+                          placeholder="Message for viewers"
+                          className="h-10 px-3.5 rounded-xl bg-[#15151a] border border-white/10 text-sm text-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!notifTitle.trim() || !notifMessage.trim()) return;
+                          await apiRequest('/api/admin/notifications', {
+                            method: 'POST',
+                            useAdminAuth: true,
+                            body: JSON.stringify({ title: notifTitle.trim(), message: notifMessage.trim() }),
+                          });
+                          setNotifTitle('');
+                          setNotifMessage('');
+                          onToast('Notification published.');
+                          await loadOverview();
+                          onDataChanged();
+                        }}
+                        className="px-4 h-10 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Publish Notification
+                      </button>
+                      <div className="divide-y divide-white/[0.06]">
+                        {(data.notifications || []).map((n) => (
+                          <div key={n.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-white truncate">{n.title}</p>
+                              <p className="text-neutral-400 truncate">{n.message}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiRequest(`/api/admin/notifications/${n.id}`, {
+                                  method: 'DELETE',
+                                  useAdminAuth: true,
+                                });
+                                onToast('Notification deleted.');
+                                await loadOverview();
+                                onDataChanged();
+                              }}
+                              aria-label="Delete notification"
+                              className="p-1.5 text-neutral-500 hover:text-[#ff4d7d] cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
 

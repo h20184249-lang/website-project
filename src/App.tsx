@@ -163,19 +163,31 @@ export default function App() {
 
   useEffect(() => {
     loadBootstrap();
-    // Respect ?v=<id> deep links
-    const params = new URLSearchParams(window.location.search);
-    const vParam = params.get('v');
-    if (vParam) {
-      setSelectedVideoId(vParam);
-      setSection('watch');
-    }
+    const syncRoute = () => {
+      const p = window.location.pathname.toLowerCase();
+      if (p === '/admin' || p.startsWith('/admin/')) {
+        setSection('admin');
+        return;
+      }
+      const params = new URLSearchParams(window.location.search);
+      const vParam = params.get('v');
+      if (vParam) {
+        setSelectedVideoId(vParam);
+        setSection('watch');
+      } else {
+        setSection((prev) => (prev === 'admin' ? 'home' : prev));
+      }
+    };
+    syncRoute();
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
   }, [loadBootstrap]);
 
   function openVideo(video: VideoItem) {
     setSelectedVideoId(video.id);
     setSection('watch');
     setMobileDrawerOpen(false);
+    window.history.pushState({}, '', `/?v=${encodeURIComponent(video.id)}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -183,6 +195,13 @@ export default function App() {
     setSection(next);
     setMobileDrawerOpen(false);
     setNotifOpen(false);
+    if (next === 'admin') {
+      if (!window.location.pathname.startsWith('/admin')) {
+        window.history.pushState({}, '', '/admin/login');
+      }
+    } else if (window.location.pathname.startsWith('/admin') || window.location.search.includes('v=')) {
+      window.history.pushState({}, '', '/');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
