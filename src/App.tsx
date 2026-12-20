@@ -73,6 +73,7 @@ export default function App() {
   const [advertisements, setAdvertisements] = useState<Advertisement[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -115,6 +116,7 @@ export default function App() {
         advertisements: Advertisement[];
         notifications: NotificationItem[];
         currentUser: UserProfile | null;
+        isAdmin?: boolean;
       }>('/api/bootstrap');
 
       let activeUser = data.currentUser;
@@ -153,6 +155,7 @@ export default function App() {
       setAdvertisements(data.advertisements);
       setNotifications(data.notifications);
       setCurrentUser(activeUser);
+      setIsVerifiedAdmin(Boolean(data.isAdmin));
       setLoadError('');
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to server.');
@@ -334,11 +337,14 @@ export default function App() {
     [searchFiltered, activeCategoryId],
   );
 
-  // Admin panel renders as its own dedicated workspace
+  // Admin panel renders as its own dedicated, server-authorized workspace
   if (section === 'admin') {
     return (
       <>
         <AdminDashboard
+          currentUser={currentUser}
+          isVerifiedAdmin={isVerifiedAdmin}
+          onGoToUserDashboard={() => navigateTo('profile')}
           onExitToSite={() => navigateTo('home')}
           onDataChanged={loadBootstrap}
           onToast={showToast}
@@ -414,16 +420,18 @@ export default function App() {
         </div>
       </nav>
 
-      <div className="p-3 border-t border-white/[0.08]">
-        <button
-          type="button"
-          onClick={() => navigateTo('admin')}
-          className="w-full h-10 px-3 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 text-xs font-medium text-neutral-300 flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <Shield className="w-3.5 h-3.5 text-[#e5b94c]" />
-          Admin Panel
-        </button>
-      </div>
+      {isVerifiedAdmin && (
+        <div className="p-3 border-t border-white/[0.08]">
+          <button
+            type="button"
+            onClick={() => navigateTo('admin')}
+            className="w-full h-10 px-3 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 text-xs font-medium text-neutral-300 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Shield className="w-3.5 h-3.5 text-[#e5b94c]" />
+            Admin Dashboard
+          </button>
+        </div>
+      )}
     </div>
   );
 

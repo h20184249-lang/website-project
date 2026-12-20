@@ -117,6 +117,7 @@ function normalizePhone(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   let cleaned = raw.replace(/[\s\-().]/g, '').trim();
   if (cleaned.startsWith('+88')) cleaned = cleaned.slice(3);
+  else if (cleaned.startsWith('0088')) cleaned = cleaned.slice(4);
   else if (cleaned.startsWith('880') && cleaned.length === 13) cleaned = cleaned.slice(2);
   return cleaned;
 }
@@ -549,6 +550,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
     const counts = userRow ? await getUserCounts(env, String(userRow.id)) : undefined;
 
+    const adminSession = await getSession(request, env, 'admin');
+    const verifiedAdmin = Boolean(
+      adminSession &&
+        (await env.DB.prepare('SELECT id FROM admins WHERE id = ? LIMIT 1')
+          .bind(adminSession.subject_id)
+          .first()),
+    );
+
     return jsonResponse(request, {
       settings: mapSettings(settingsRow),
       categories: catsRes.results.map((c) => ({
@@ -581,6 +590,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         targetVideoId: n.target_video_id ? String(n.target_video_id) : undefined,
       })),
       currentUser: userRow ? mapUser(userRow, counts) : null,
+      isAdmin: verifiedAdmin,
     });
   }
 
@@ -1353,7 +1363,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const password = typeof body.password === 'string' ? body.password : '';
     if (!phone || !password) return jsonResponse(request, { error: 'Phone number and password are required.' }, 400);
 
-    const admin = await env.DB.prepare('SELECT * FROM admins WHERE phone = ? LIMIT 1').bind(phone).first();
+    let admin = await env.DB.prepare('SELECT * FROM admins WHERE phone = ? LIMIT 1').bind(phone).first();
+    if (!admin && phone === ownerPhone) {
+      admin = await env.DB.prepare('SELECT * FROM admins WHERE is_owner = 1 LIMIT 1').first();
+    }
     if (!admin) return jsonResponse(request, { error: 'Account not registered.' }, 401);
 
     const envOk = Boolean(env.ADMIN_PASSCODE && phone === ownerPhone && constantTimeEqual(password, env.ADMIN_PASSCODE));

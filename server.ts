@@ -368,6 +368,7 @@ function normalizePhone(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   let cleaned = raw.replace(/[\s\-().]/g, '').trim();
   if (cleaned.startsWith('+88')) cleaned = cleaned.slice(3);
+  else if (cleaned.startsWith('0088')) cleaned = cleaned.slice(4);
   else if (cleaned.startsWith('880') && cleaned.length === 13) cleaned = cleaned.slice(2);
   return cleaned;
 }
@@ -1679,6 +1680,17 @@ app.get('/api/bootstrap', (req, res) => {
     .filter((a) => a.enabled)
     .sort((a, b) => a.position - b.position);
 
+  const adminSession = getSessionFromRequest(req, 'admin');
+  const verifiedAdmin = Boolean(
+    adminSession &&
+      adminSession.type === 'admin' &&
+      db.admins.some(
+        (a) =>
+          a.id === adminSession.subjectId &&
+          (normalizePhone(a.phone) === OWNER_ADMIN_PHONE || adminSession.role === 'admin'),
+      ),
+  );
+
   res.json({
     settings: db.settings,
     categories,
@@ -1686,6 +1698,7 @@ app.get('/api/bootstrap', (req, res) => {
     advertisements: ads,
     notifications: db.notifications.slice(0, 12),
     currentUser: user ? sanitizeUser(user) : null,
+    isAdmin: verifiedAdmin,
   });
 });
 

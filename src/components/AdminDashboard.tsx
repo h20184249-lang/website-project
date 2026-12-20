@@ -60,6 +60,9 @@ import { BrandMark } from './BrandMark';
 import { MultiPartAdminPanel } from './MultiPartAdminPanel';
 
 interface AdminDashboardProps {
+  currentUser?: UserProfile | null;
+  isVerifiedAdmin?: boolean;
+  onGoToUserDashboard?: () => void;
   onExitToSite: () => void;
   onDataChanged: () => void;
   onToast: (message: string) => void;
@@ -111,7 +114,17 @@ const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof LayoutDashbo
   { key: 'security', label: 'Admin Security', icon: Shield },
 ];
 
-export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDashboardProps) {
+export function AdminDashboard({
+  currentUser,
+  isVerifiedAdmin = false,
+  onGoToUserDashboard,
+  onExitToSite,
+  onDataChanged,
+  onToast,
+}: AdminDashboardProps) {
+  const [requestedAdminPath] = useState(() =>
+    window.location.pathname.toLowerCase().replace(/\/+$/, ''),
+  );
   const [authStatus, setAuthStatus] = useState<AdminAuthState | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -373,6 +386,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
       }));
       window.history.pushState({}, '', '/admin/dashboard');
       await loadOverview();
+      onDataChanged();
       onToast('Signed in to Admin Dashboard.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
@@ -393,6 +407,7 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
     setAuthSuccess('');
     window.history.pushState({}, '', '/admin/login');
     setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, admin: null } : null));
+    onDataChanged();
     onToast('Signed out of admin panel.');
   }
 
@@ -581,6 +596,44 @@ export function AdminDashboard({ onExitToSite, onDataChanged, onToast }: AdminDa
   }
 
   if (!authStatus.authenticated) {
+    const isNormalMember = currentUser?.role === 'member' && !isVerifiedAdmin;
+    const isDirectDashboardAttempt = requestedAdminPath === '/admin/dashboard';
+
+    // Block normal logged-in users and direct unauthenticated /admin/dashboard hits with Access Denied
+    if (isNormalMember || isDirectDashboardAttempt) {
+      return (
+        <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0e0e11] border border-[#ed003b]/30 p-7 text-center space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#ed003b]/15 border border-[#ed003b]/35 flex items-center justify-center">
+              <Lock className="w-7 h-7 text-[#ed003b]" />
+            </div>
+            <h1 className="text-2xl font-bold text-white">Access Denied</h1>
+            <p className="text-sm text-neutral-400 leading-relaxed">
+              You do not have administrator permission to access the Admin Dashboard. Only the verified authorized administrator account is allowed.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              {currentUser?.role === 'member' && onGoToUserDashboard && (
+                <button
+                  type="button"
+                  onClick={onGoToUserDashboard}
+                  className="flex-1 h-11 rounded-xl bg-[#ed003b] hover:bg-[#ff1680] text-white text-sm font-semibold cursor-pointer"
+                >
+                  Go to My Dashboard
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onExitToSite}
+                className="flex-1 h-11 rounded-xl bg-white/10 hover:bg-white/15 text-neutral-200 text-sm font-medium cursor-pointer"
+              >
+                Back to Home
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const isRegister = authMode === 'register';
     const isRecover = authMode === 'recover';
     // Only report owner as registered when status check succeeded AND server confirmed it!
